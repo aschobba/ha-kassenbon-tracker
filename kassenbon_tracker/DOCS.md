@@ -70,11 +70,13 @@ entities:
     name: Letzter Einkauf
 ```
 
-## Datensicherung & Datenschutz
+## Datensicherung, Samba-Archiv & Datenschutz
 
 - Alle Daten (`kassenbon_tracker.db` und archivierte PDFs) liegen im Home-Assistant-Datenverzeichnis `/data` der App und werden automatisch in **Home Assistant Backups** einbezogen.
+- **Optionales Samba-Archiv (`archive_folder`)**: Trägst du in der Konfiguration z. B. `/share/kassenbons/archiv` oder `/media/kassenbons` ein, spiegelt die App alle importierten PDFs nach Jahr sortiert (`YYYY/Datum_Händler_Hash_Datei.pdf`) dorthin. Über **🗂 Archiv füllen** im Tab *Sync & HA-Sensoren* kannst du auch bereits vorhandene PDFs nachträglich kopieren.
 - Ohne aktivierte externe KI (`ai_provider: "none"` oder lokales `ollama`) verlassen deine Kassenbons dein Heimnetz nicht.
 
-## Support & Quellcode
+## Support, Projekt-Website & Quellcode
 
-GitHub-Repository: [keesedip/ha-kassenbon-tracker](https://github.com/keesedip/ha-kassenbon-tracker)
+- Projekt-Website: [keesedip.github.io/ha-kassenbon-tracker](https://keesedip.github.io/ha-kassenbon-tracker/)
+- GitHub-Repository: [keesedip/ha-kassenbon-tracker](https://github.com/keesedip/ha-kassenbon-tracker)

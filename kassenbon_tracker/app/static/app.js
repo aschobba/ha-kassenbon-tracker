@@ -847,6 +847,7 @@ function renderSyncTab() {
       value: cfg.imap_enabled ? `Aktiv (${cfg.imap_host} / ${cfg.imap_folder})` : "Deaktiviert",
     },
     { label: "Lokaler Ordner", value: cfg.watch_folder || "Deaktiviert" },
+    { label: "PDF-Archiv (Samba)", value: cfg.archive_folder || "Nur intern (/data/pdfs)" },
     {
       label: "Hybrid-Parser / KI",
       value:
@@ -872,6 +873,9 @@ function renderSyncTab() {
       })(),
     },
   ];
+
+  const backfillBtn = document.getElementById("btnBackfillArchive");
+  if (backfillBtn) backfillBtn.classList.toggle("hidden", !cfg.archive_folder);
 
   document.getElementById("statusCards").innerHTML = tiles
     .map((t) => `<div class="status-tile"><div class="label">${t.label}</div><div class="value">${escapeHtml(t.value)}</div></div>`)
@@ -1199,6 +1203,15 @@ function initEvents() {
       await refreshAll();
     } catch (err) {
       showToast(`Fehler: ${err.message}`);
+    }
+  });
+  document.getElementById("btnBackfillArchive")?.addEventListener("click", async () => {
+    showToast("Kopiere bestehende PDFs ins Archiv…");
+    try {
+      const res = await apiFetch("api/archive/backfill", { method: "POST" });
+      showToast(`Archiv aktualisiert: ${res.copied} kopiert, ${res.skipped} bereits vorhanden.`);
+    } catch (err) {
+      showToast(`Archiv-Fehler: ${err.message}`, 5000);
     }
   });
 

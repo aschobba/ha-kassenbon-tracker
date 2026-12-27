@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7
+
+- **Optionaler PDF-Archivordner (`archive_folder`)**: Alle per IMAP, Web-Upload oder Ordner importierten Original-PDFs können jetzt zusätzlich nach Jahr sortiert (`<Archivordner>/<YYYY>/<Datum>_<Händler>_<Hash>_<Dateiname>.pdf`) z. B. in `/share/kassenbons/archiv` oder `/media/kassenbons` gespiegelt werden – direkt über Samba erreichbar.
+- **Ein-Klick-Nacharchivierung (`🗂 Archiv füllen`)**: Bestehende PDFs aus `/data/pdfs` lassen sich im Tab *Sync & HA-Sensoren* nachträglich ins Archiv kopieren. Liegt `archive_folder` innerhalb von `watch_folder`, wird er beim Scan automatisch übersprungen.
+- **Projekt-Website (GitHub Pages)** unter `docs/` hinzugefügt.
+
 ## 1.0.6
 
 - **Neues eigenes App-Logo & Icon**:

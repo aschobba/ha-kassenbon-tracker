@@ -54,6 +54,74 @@ def _safe_filename(name: str) -> str:
     return cleaned[:120] or "kassenbon.pdf"
 
 
+def _write_to_archive_folder(
+    config: AppConfig,
+    pdf_bytes: bytes,
+    receipt_date: str,
+    merchant: str,
+    file_hash: str,
+    filename: str,
+) -> Path | None:
+    """Optionally mirror an imported PDF into a user-visible archive folder (e.g. /share/kassenbons/archiv/YYYY)."""
+    archive_root_str = (config.archive_folder or "").strip()
+    if not archive_root_str:
+        return None
+    try:
+        year = receipt_date[:4] if len(receipt_date) >= 4 and receipt_date[:4].isdigit() else str(date.today().year)
+        target_dir = Path(archive_root_str) / year
+        target_dir.mkdir(parents=True, exist_ok=True)
+        safe_merchant = _safe_filename(merchant).strip("_") or "Haendler"
+        safe_orig = _safe_filename(filename)
+        if not safe_orig.lower().endswith(".pdf"):
+            safe_orig += ".pdf"
+        archive_name = f"{receipt_date}_{safe_merchant}_{file_hash[:8]}_{safe_orig}"
+        target_path = target_dir / archive_name
+        if not target_path.exists():
+            target_path.write_bytes(pdf_bytes)
+        return target_path
+    except Exception as exc:
+        logger.warning("Could not write PDF to archive_folder '%s': %s", archive_root_str, exc)
+        return None
+
+
+def backfill_archive_folder(db: Database, config: AppConfig) -> dict[str, Any]:
+    """Copy all already-imported PDFs from /data/pdfs into the configured archive_folder."""
+    archive_root_str = (config.archive_folder or "").strip()
+    if not archive_root_str:
+        return {"enabled": False, "copied": 0, "skipped": 0, "missing": 0, "archive_folder": ""}
+
+    copied = 0
+    skipped = 0
+    missing = 0
+    receipts = db.list_receipts(limit=5000)
+    for rec in receipts:
+        pdf_path_str = rec.get("pdf_path") or ""
+        if not pdf_path_str or not Path(pdf_path_str).is_file():
+            missing += 1
+            continue
+        year = rec["receipt_date"][:4] if len(rec["receipt_date"]) >= 4 else str(date.today().year)
+        safe_merchant = _safe_filename(rec["merchant"]).strip("_") or "Haendler"
+        safe_orig = _safe_filename(rec["filename"])
+        if not safe_orig.lower().endswith(".pdf"):
+            safe_orig += ".pdf"
+        target_dir = Path(archive_root_str) / year
+        target_path = target_dir / f"{rec['receipt_date']}_{safe_merchant}_{rec['file_hash'][:8]}_{safe_orig}"
+        if target_path.exists():
+            skipped += 1
+            continue
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path.write_bytes(Path(pdf_path_str).read_bytes())
+        copied += 1
+
+    return {
+        "enabled": True,
+        "copied": copied,
+        "skipped": skipped,
+        "missing": missing,
+        "archive_folder": archive_root_str,
+    }
+
+
 def ingest_pdf_bytes(
     db: Database,
     config: AppConfig,
@@ -87,6 +155,16 @@ def ingest_pdf_bytes(
             stored_name += ".pdf"
         stored_path = config.pdf_dir / stored_name
         stored_path.write_bytes(pdf_bytes)
+
+        # Optionally mirror to Samba/media archive folder (grouped by year)
+        _write_to_archive_folder(
+            config=config,
+            pdf_bytes=pdf_bytes,
+            receipt_date=parsed.receipt_date,
+            merchant=parsed.merchant,
+            file_hash=file_hash,
+            filename=filename,
+        )
 
         receipt_id = db.save_receipt(
             parsed=parsed,
@@ -122,11 +200,25 @@ def sync_watch_folder(db: Database, config: AppConfig) -> dict[str, Any]:
         except OSError:
             return summary
 
+    archive_root: Path | None = None
+    if (config.archive_folder or "").strip():
+        try:
+            archive_root = Path(config.archive_folder).resolve()
+        except OSError:
+            archive_root = None
+
     pdf_files = sorted(folder.rglob("*.pdf")) + sorted(folder.rglob("*.PDF"))
     seen_paths: set[Path] = set()
     for path in pdf_files:
         if path in seen_paths or not path.is_file():
             continue
+        # Skip files inside archive_folder if archive_folder is a subfolder of watch_folder
+        if archive_root is not None:
+            try:
+                path.resolve().relative_to(archive_root)
+                continue
+            except ValueError:
+                pass
         seen_paths.add(path)
         summary["found"] += 1
         try:

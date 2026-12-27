@@ -47,6 +47,9 @@ configuration:
   watch_folder:
     name: "Lokaler Überwachungsordner"
     description: "Lokaler Ordner in Home Assistant für PDF-Kassenbons (Standard: /share/kassenbons). Kann parallel zu IMAP genutzt werden."
+  archive_folder:
+    name: "PDF-Archivordner (optional, z. B. für Samba)"
+    description: "Optionaler Zielordner (z. B. /share/kassenbons/archiv oder /media/kassenbons), in den alle per IMAP, Upload oder Ordner importierten PDFs nach Jahr sortiert kopiert werden."
   ocr_enabled:
     name: "OCR für gescannte PDFs aktivieren"
     description: "Nutzt lokales Tesseract-OCR (Deutsch), falls ein PDF keinen eingebetteten Text enthält (z. B. Foto-Scans)."

@@ -26,7 +26,7 @@ from app.config import AppConfig, load_config
 from app.database import Database
 from app.demo import seed_demo_receipts
 from app.ha_sensors import LAST_PUBLISH_STATUS, build_sensor_payloads, publish_ha_sensors
-from app.ingestion import ingest_pdf_bytes, run_full_sync
+from app.ingestion import backfill_archive_folder, ingest_pdf_bytes, run_full_sync
 from app.parser import parse_pdf_receipt
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -484,6 +484,16 @@ def trigger_sync() -> dict[str, Any]:
 @app.post("/api/sensors/publish")
 def trigger_sensor_publish() -> dict[str, Any]:
     return publish_ha_sensors(db=db, config=config)
+
+
+@app.post("/api/archive/backfill")
+def trigger_archive_backfill() -> dict[str, Any]:
+    if not (config.archive_folder or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Kein archive_folder in der Add-on-Konfiguration gesetzt (z. B. /share/kassenbons/archiv).",
+        )
+    return backfill_archive_folder(db=db, config=config)
 
 
 @app.post("/api/demo-data")

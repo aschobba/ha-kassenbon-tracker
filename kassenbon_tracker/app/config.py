@@ -20,6 +20,7 @@ class AppConfig:
     # Storage paths
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("DATA_DIR", "/data")))
     watch_folder: str = "/share/kassenbons"
+    archive_folder: str = ""
 
     # Scheduling
     schedule_mode: str = "daily"  # daily | weekly | interval_hours | manual
@@ -121,6 +122,7 @@ class AppConfig:
             "imap_processed_folder": self.imap_processed_folder,
             "imap_lookback_days": self.imap_lookback_days,
             "watch_folder": self.watch_folder,
+            "archive_folder": self.archive_folder,
             "ocr_enabled": self.ocr_enabled,
             "ai_provider": self.ai_provider,
             "ai_mode": self.ai_mode,
@@ -160,6 +162,7 @@ def load_config(options_path: Path | None = None) -> AppConfig:
     # Apply optional environment variable overrides (handy for Docker Compose / testing)
     env_map: dict[str, tuple[str, type]] = {
         "KT_WATCH_FOLDER": ("watch_folder", str),
+        "KT_ARCHIVE_FOLDER": ("archive_folder", str),
         "KT_SCHEDULE_MODE": ("schedule_mode", str),
         "KT_SCHEDULE_TIME": ("schedule_time", str),
         "KT_SCHEDULE_WEEKDAY": ("schedule_weekday", str),

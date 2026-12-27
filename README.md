@@ -8,6 +8,11 @@
   </a>
 </p>
 
+<p align="center">
+  <strong>🌐 Projekt-Website (GitHub Pages):</strong>
+  <a href="https://keesedip.github.io/ha-kassenbon-tracker/">keesedip.github.io/ha-kassenbon-tracker</a>
+</p>
+
 # Home Assistant App (Add-on): Kassenbon Tracker
 
 Der **Kassenbon Tracker** ist eine **Home Assistant App (Add-on)** für Home Assistant OS und Home Assistant Supervised. Sie liest deine PDF-Kassenbons automatisch täglich oder wöchentlich aus, kategorisiert und gruppiert alle gekauften Produkte, erstellt einen interaktiven **Kostenverlauf inkl. Wochen-, Monats- und Jahresdurchschnitt** direkt in der Home-Assistant-Seitenleiste (Ingress) und veröffentlicht native **Home Assistant Sensoren**.
@@ -124,11 +129,12 @@ Digitale Kassenbons (z. B. **REWE eBon**, **dm**, **Lidl**, **EDEKA**, **Rossman
 | **iCloud Mail** | `imap.mail.me.com` | `993` / SSL | Apple **App-spezifisches Passwort** nutzen |
 | **mailbox.org** | `imap.mailbox.org` | `993` / SSL | Reguläres Postfach-Passwort |
 
-### 3. Lokaler Home-Assistant-Ordner & OCR
+### 3. Lokaler Home-Assistant-Ordner, Samba-Archiv & OCR
 
 | Option | Standard | Beschreibung |
 | --- | --- | --- |
-| `watch_folder` | `/share/kassenbons` | Überwachter Ordner in Home Assistant (per Samba-Share erreichbar unter `\\homeassistant\share\kassenbons`) |
+| `watch_folder` | `/share/kassenbons` | Überwachter Eingangsordner in Home Assistant (per Samba-Share erreichbar unter `\\homeassistant\share\kassenbons`) |
+| `archive_folder` | `""` | Optionaler Samba-Archivordner (z. B. `/share/kassenbons/archiv` oder `/media/kassenbons`): spiegelt alle importierten PDFs nach Jahr sortiert (`YYYY/Datum_Händler_Hash_Datei.pdf`) |
 | `ocr_enabled` | `true` | Nutzt lokales deutsches Tesseract-OCR, falls ein PDF ein reiner Foto-Scan ohne Textebene ist |
 
 ### 4. Optionale Hybrid-KI

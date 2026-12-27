@@ -47,6 +47,9 @@ configuration:
   watch_folder:
     name: "Local Watch Folder"
     description: "Local Home Assistant folder scanned for PDF receipts (default: /share/kassenbons)."
+  archive_folder:
+    name: "PDF Archive Folder (optional, e.g. for Samba)"
+    description: "Optional destination folder (e.g. /share/kassenbons/archiv or /media/kassenbons) where all imported PDFs are copied neatly grouped by year."
   ocr_enabled:
     name: "Enable OCR for Scanned PDFs"
     description: "Uses local Tesseract OCR (German) when a PDF has no embedded text."

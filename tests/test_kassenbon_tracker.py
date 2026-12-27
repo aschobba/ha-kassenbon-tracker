@@ -215,6 +215,7 @@ def test_kaufland_not_misclassified_as_netto_due_to_vat_table():
 def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("KT_WATCH_FOLDER", str(tmp_path / "watch"))
+    monkeypatch.setenv("KT_ARCHIVE_FOLDER", str(tmp_path / "watch" / "archiv"))
     monkeypatch.setenv("KT_SCHEDULE_MODE", "manual")
 
     # Reload app.main cleanly with test DATA_DIR
@@ -351,3 +352,15 @@ def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkey
         assert reloaded_prefs["date_preset"] == "90d"
         assert reloaded_prefs["granularity"] == "weekly"
         assert reloaded_prefs["chart_mode"] == "stacked"
+
+        # 9. Samba PDF archive mirroring (grouped by year) & backfill endpoint
+        archived_2026 = list((tmp_path / "watch" / "archiv" / "2026").glob("*.pdf"))
+        assert len(archived_2026) == 3  # 2 uploads + 1 watch-folder sync
+        # Re-running sync must skip the archive subfolder (not count archived PDFs as found)
+        sync_again = client.post("/api/sync").json()
+        assert sync_again["sync"]["folder"]["found"] == 1
+        # Delete one archived file and verify backfill restores it
+        archived_2026[0].unlink()
+        bf = client.post("/api/archive/backfill").json()
+        assert bf["copied"] == 1
+        assert bf["skipped"] == 2

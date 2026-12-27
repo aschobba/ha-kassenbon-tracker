@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kassenbon Tracker — Home Assistant App (Add-on)</title>
+  <meta name="description" content="Home Assistant App (Add-on) zum automatischen Auslesen, Kategorisieren und Auswerten von PDF-Kassenbons per IMAP und lokalem Ordner inkl. Kostenverlauf und HA-Sensoren." />
+  <meta property="og:title" content="Kassenbon Tracker — Home Assistant App" />
+  <meta property="og:description" content="Liest PDF-Kassenbons automatisch per IMAP oder Ordner aus, gruppiert Produkte, verfolgt Preise und erstellt native Home Assistant Sensoren." />
+  <meta property="og:image" content="images/logo.png" />
+  <link rel="icon" type="image/png" href="images/icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation -->
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="#top">
+        <img src="images/icon.png" alt="Kassenbon Tracker Icon" class="nav-icon" />
+        <span>Kassenbon <strong>Tracker</strong></span>
+      </a>
+      <nav class="nav-links" aria-label="Hauptnavigation">
+        <a href="#features">Funktionen</a>
+        <a href="#preview">Screenshots</a>
+        <a href="#install">Installation</a>
+        <a href="#sensors">HA-Sensoren</a>
+        <a href="#yaml">YAML-Beispiele</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="themeToggle" class="btn btn-icon" type="button" title="Hell/Dunkel umschalten" aria-label="Farbschema umschalten">☀</button>
+        <a class="btn btn-outline btn-sm" href="https://github.com/keesedip/ha-kassenbon-tracker" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkeesedip%2Fha-kassenbon-tracker" target="_blank" rel="noopener">In HA installieren</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <div class="hero-badge">
+          <span class="badge-dot"></span>
+          Home Assistant App (Add-on) · v1.0.7 · 100 % Lokal &amp; Open Source
+        </div>
+        <h1>
+          Deine Kassenbons.<br />
+          <span class="gradient-text">Automatisch in Home Assistant.</span>
+        </h1>
+        <p class="hero-lead">
+          Der <strong>Kassenbon Tracker</strong> liest PDF-Kassenbons automatisch täglich oder wöchentlich per
+          <strong>IMAP-E-Mail</strong> oder <strong>Ordner</strong> aus, kategorisiert und gruppiert alle Produkte,
+          zeigt <strong>Wochen-, Monats- &amp; Jahresdurchschnitte</strong> direkt in der Home-Assistant-Seitenleiste
+          und liefert native <strong>Home Assistant Sensoren</strong>.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkeesedip%2Fha-kassenbon-tracker" target="_blank" rel="noopener">
+            ＋ Per 1-Klick in Home Assistant hinzufügen
+          </a>
+          <a class="btn btn-secondary btn-lg" href="https://github.com/keesedip/ha-kassenbon-tracker" target="_blank" rel="noopener">
+            Quellcode auf GitHub
+          </a>
+        </div>
+
+        <div class="repo-copy-bar">
+          <span class="repo-label">Repository-URL:</span>
+          <code id="repoUrlText">https://github.com/keesedip/ha-kassenbon-tracker</code>
+          <button class="btn btn-ghost btn-xs" type="button" data-copy-target="repoUrlText">Kopieren</button>
+        </div>
+
+        <div class="hero-preview">
+          <div class="window-chrome">
+            <span class="win-dot red"></span>
+            <span class="win-dot yellow"></span>
+            <span class="win-dot green"></span>
+            <span class="win-title">Home Assistant · Seitenleiste → Kassenbons (Ingress)</span>
+          </div>
+          <img
+            src="images/01-overview-dashboard.png"
+            alt="Kassenbon Tracker Dashboard mit KPI-Karten, Kostenverlauf und Kategorie-Donut"
+            class="hero-shot zoomable"
+            data-caption="Übersicht: Gesamtausgaben, Ø Woche / Monat / Jahr, gestapelter Kostenverlauf und Händler-Ranking"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- Supported Supermarkets Strip -->
+    <section class="markets-strip">
+      <div class="container">
+        <p class="strip-label">Optimiert für deutsche digitale eBons &amp; gescannte Kassenbons</p>
+        <div class="market-pills">
+          <span>REWE eBon</span>
+          <span>EDEKA</span>
+          <span>LIDL Plus</span>
+          <span>Kaufland</span>
+          <span>ALDI Süd &amp; Nord</span>
+          <span>dm-drogerie</span>
+          <span>Rossmann</span>
+          <span>Netto</span>
+          <span>PENNY</span>
+          <span>BAUHAUS</span>
+          <span>IKEA</span>
+          <span>+ beliebige PDFs</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Alles für volle Kostenkontrolle im Smart Home</h2>
+          <p>Läuft komplett lokal auf deiner Home-Assistant-Instanz – ohne Cloud-Zwang und ohne monatliche Gebühren.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="f-icon">📧</div>
+            <h3>Automatischer PDF-Abruf</h3>
+            <p>
+              Holt digitale eBons täglich, wöchentlich oder im Wunsch-Intervall direkt per <strong>IMAP</strong> aus
+              deinem Postfach (z. B. Gmail-Label <code>Kassenbons</code>), überwacht <code>/share/kassenbons</code>
+              und bietet Drag &amp; Drop-Upload. Duplikate verhindert SHA-256.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">🧠</div>
+            <h3>Hybrid-Parser + OCR + optionale KI</h3>
+            <p>
+              Standardmäßig <strong>100 % lokal</strong> mit layoutbewusster PDF-Extraktion, deutschem
+              <strong>Tesseract-OCR</strong> für Foto-Scans sowie Mengen-, Pfand- und Rabatterkennung. Optional
+              schaltbar: <strong>Gemini, OpenAI oder lokales Ollama</strong> als Fallback.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">📈</div>
+            <h3>Kostenverlauf &amp; Durchschnitte</h3>
+            <p>
+              Interaktive SVG-Diagramme (100 % offline, ohne externe CDNs), umschaltbar zwischen
+              <strong>Wöchentlich, Monatlich &amp; Jährlich</strong> sowie Gesamt- oder Kategorien-Ansicht inkl.
+              <strong>Ø Woche, Ø Monat &amp; Ø Jahr</strong>. Gewählter Zeitraum bleibt dauerhaft gespeichert.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">🏷️</div>
+            <h3>Produktgruppen &amp; Preistrend</h3>
+            <p>
+              Eigenmarken wie <em>JA!</em>, <em>K-Classic</em> oder <em>Milbona</em> werden automatisch zu sauberen
+              Produktgruppen zusammengeführt – inklusive Durchschnittspreis, Min/Max-Spanne und
+              <strong>Preisverlaufs-Kurve (Inflationstracker)</strong> je Produkt.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">✨</div>
+            <h3>Lernfähige Regeln per Klick</h3>
+            <p>
+              17 vordefinierte Alltagskategorien. Passt du einen Artikel im Einkauf an und setzt
+              <strong>„Als Regel merken“</strong>, lernt das System die Zuordnung sofort dauerhaft – auch rückwirkend
+              für alle bisherigen Bons.
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="f-icon">📡</div>
+            <h3>Native HA-Sensoren &amp; Samba-Archiv</h3>
+            <p>
+              Veröffentlicht 8 Sensoren per <strong>MQTT Auto-Discovery</strong> (eigenes HA-Gerät!) oder automatisch
+              über die <strong>Supervisor REST API</strong>. Optional werden alle PDFs zusätzlich nach Jahr sortiert im
+              <strong>Samba-Archivordner</strong> (z. B. <code>/share/kassenbons/archiv</code>) abgelegt.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screenshot Gallery -->
+    <section id="preview" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Einblick in die Oberfläche</h2>
+          <p>Direkt über Home Assistant Ingress in deiner Seitenleiste – klicke auf ein Bild zum Vergrößern.</p>
+        </div>
+
+        <div class="gallery-tabs" role="tablist">
+          <button class="g-tab active" type="button" data-shot="0">Übersicht &amp; Verlauf</button>
+          <button class="g-tab" type="button" data-shot="1">Einkäufe &amp; Regeln</button>
+          <button class="g-tab" type="button" data-shot="2">Produktgruppen</button>
+          <button class="g-tab" type="button" data-shot="3">Preisverlauf</button>
+          <button class="g-tab" type="button" data-shot="4">Sync &amp; HA-Sensoren</button>
+        </div>
+
+        <div class="gallery-stage">
+          <img id="galleryMainImg" src="images/01-overview-dashboard.png" alt="Screenshot Vorschau" class="zoomable" />
+          <div class="gallery-caption">
+            <span id="galleryCaptionText">Übersicht mit 6 KPI-Karten (Ø Woche / Monat / Jahr), nach Kategorien gestapeltem Kostenverlauf inkl. Durchschnittslinie, Kategorie-Donut und Händler-Ranking.</span>
+            <button id="btnZoomShot" class="btn btn-ghost btn-xs" type="button">🔍 Vollbild</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation Steps -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>In 3 Minuten in Home Assistant eingerichtet</h2>
+          <p>Unterstützt Home Assistant OS und Home Assistant Supervised auf <code>amd64</code>, <code>aarch64</code> (Raspberry Pi 4/5) und <code>armv7</code>.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3>Repository hinzufügen</h3>
+            <p>
+              Klicke oben auf <strong>„Per 1-Klick in Home Assistant hinzufügen“</strong> oder füge unter
+              <em>Einstellungen → Apps (Add-ons) → Add-on Store → ⋮ → Repositories</em> diese URL ein:
+            </p>
+            <div class="mini-code">https://github.com/keesedip/ha-kassenbon-tracker</div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3>Installieren &amp; Konfigurieren</h3>
+            <p>
+              Installiere <strong>Kassenbon Tracker</strong>, wähle unter <em>Konfiguration</em> deinen Zeitplan
+              (täglich/wöchentlich), aktiviere optional <strong>IMAP</strong> (z. B. Gmail App-Passwort + Label
+              <code>Kassenbons</code>), ein <strong>Samba-Archiv</strong> (<code>archive_folder</code>) oder eine KI.
+            </p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3>Starten &amp; in Seitenleiste öffnen</h3>
+            <p>
+              Aktiviere <strong>„In der Seitenleiste anzeigen“</strong>, starte die App und öffne
+              <strong>Kassenbons</strong>. Über <em>Beispiel-Bons laden</em> kannst du alle Auswertungen sofort testen –
+              alle Daten liegen in <code>/data</code> und landen automatisch in deinem HA-Backup.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sensors -->
+    <section id="sensors" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>8 native Home Assistant Sensoren</h2>
+          <p>
+            Ist der Mosquitto MQTT Broker installiert, erscheint automatisch ein eigenes Gerät
+            <strong>„Kassenbon Tracker“</strong> unter <em>Geräte &amp; Dienste → MQTT</em>. Ohne MQTT werden alle
+            Sensoren automatisch über die Supervisor REST API bereitgestellt.
+          </p>
+        </div>
+
+        <div class="table-card">
+          <table class="sensor-table">
+            <thead>
+              <tr>
+                <th>Entity ID</th>
+                <th>Einheit</th>
+                <th>Beschreibung</th>
+                <th>Attribute</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>sensor.kassenbon_ausgaben_woche</code></td>
+                <td>EUR</td>
+                <td>Ausgaben in der aktuellen Kalenderwoche</td>
+                <td><code>wochendurchschnitt</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_ausgaben_monat</code></td>
+                <td>EUR</td>
+                <td>Ausgaben im aktuellen Monat</td>
+                <td><code>vormonat</code>, <code>veraenderung_prozent</code>, <code>monatsdurchschnitt</code>, <code>kategorien</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_ausgaben_jahr</code></td>
+                <td>EUR</td>
+                <td>Ausgaben im aktuellen Jahr</td>
+                <td><code>jahresdurchschnitt</code>, <code>hochgerechnet</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_durchschnitt_woche</code></td>
+                <td>EUR</td>
+                <td>Wochendurchschnitt</td>
+                <td><code>erfasste_wochen</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_durchschnitt_monat</code></td>
+                <td>EUR</td>
+                <td>Monatsdurchschnitt</td>
+                <td><code>erfasste_monate</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_durchschnitt_jahr</code></td>
+                <td>EUR</td>
+                <td>Jahresdurchschnitt (ggf. hochgerechnet)</td>
+                <td><code>hochgerechnet</code>, <code>erfasste_jahre</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_letzter_einkauf</code></td>
+                <td>EUR</td>
+                <td>Betrag des letzten Einkaufs</td>
+                <td><code>haendler</code>, <code>datum</code>, <code>artikelanzahl</code></td>
+              </tr>
+              <tr>
+                <td><code>sensor.kassenbon_statistik</code></td>
+                <td>Bons</td>
+                <td>Gesamtanzahl eingelesener Bons</td>
+                <td><code>gesamtausgaben</code>, <code>artikel_gesamt</code>, <code>kategorien_monat</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Copyable YAML Examples -->
+    <section id="yaml" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Fertige Dashboard- &amp; Automations-Vorlagen</h2>
+          <p>Einfach kopieren und direkt in dein Home Assistant Dashboard oder deine Automationen einfügen.</p>
+        </div>
+
+        <div class="code-card">
+          <div class="code-header">
+            <div class="code-tabs">
+              <button class="c-tab active" type="button" data-yaml="dashboard">Lovelace Dashboard</button>
+              <button class="c-tab" type="button" data-yaml="budget">Budget-Warnung</button>
+              <button class="c-tab" type="button" data-yaml="weekly">Wochen-Rückblick</button>
+            </div>
+            <button id="btnCopyYaml" class="btn btn-secondary btn-xs" type="button">📋 YAML kopieren</button>
+          </div>
+          <pre id="yamlCodeBlock"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="images/logo.png" alt="Kassenbon Tracker Logo" class="footer-logo" />
+        <p class="muted">Open-Source Home Assistant App (MIT-Lizenz) · 100 % lokal &amp; datenschutzfreundlich.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/keesedip/ha-kassenbon-tracker" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/keesedip/ha-kassenbon-tracker/blob/main/kassenbon_tracker/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/keesedip/ha-kassenbon-tracker/blob/main/kassenbon_tracker/DOCS.md" target="_blank" rel="noopener">Dokumentation</a>
+        <a href="https://github.com/keesedip/ha-kassenbon-tracker/issues" target="_blank" rel="noopener">Fehler melden / Ideen</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button id="lightboxClose" class="lightbox-close" type="button" aria-label="Schließen">✕</button>
+    <img id="lightboxImg" src="" alt="Vergrößerte Ansicht" />
+    <p id="lightboxCaption"></p>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
