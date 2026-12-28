@@ -30,10 +30,10 @@ Für digitale Supermarkt-Bons (REWE eBon, dm, Lidl, EDEKA, Rossmann, Kaufland):
 
 Standardmäßig läuft die Erkennung **100 % lokal** (`ai_provider: "none"`) inkl. deutschem Tesseract-OCR für gescannte Bons und lernfähigem Regelwerk. Optional kannst du unter **Konfiguration** eine KI zuschalten:
 
-- `ai_provider`: `gemini`, `openai` oder `ollama`
+- `ai_provider`: `gemini`, `openai` oder `ollama` *(bei `openai` werden die vorbelegten Defaults für Ollama-URL und Gemini-Modell automatisch ignoriert und durch `https://api.openai.com/v1` + `gpt-4o-mini` ersetzt; bei `ollama` automatisch `llama3.2`)*
 - `ai_mode`:
   - `fallback` *(empfohlen)*: Erst lokaler Parser; die KI springt nur ein, wenn die Summe abweicht oder viele Artikel nicht eindeutig zugeordnet werden konnten.
-  - `always`: Jeder Kassenbon wird direkt per KI extrahiert und kategorisiert (lokaler Parser bleibt Offline-Fallback).
+  - `always`: Jeder Kassenbon wird per KI angereichert (stimmt die lokale Summe bereits exakt, bleiben die lokalen Preise erhalten und die KI liefert nur Kategorien & Produktgruppen).
 
 ## Home Assistant Sensoren
 

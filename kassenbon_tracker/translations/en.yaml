@@ -64,10 +64,10 @@ configuration:
     description: "API key for Gemini or OpenAI (not required for local Ollama)."
   ai_model:
     name: "AI Model"
-    description: "Model name (e.g. gemini-2.5-flash, gpt-4o-mini, or llama3.2)."
+    description: "Model name (e.g. gemini-2.5-flash, gpt-4o-mini, or llama3.2). When left at the default value, openai automatically uses gpt-4o-mini and ollama uses llama3.2."
   ai_base_url:
     name: "AI Base URL (Ollama / OpenAI-compatible)"
-    description: "Base URL for Ollama or an OpenAI-compatible API endpoint."
+    description: "Base URL for Ollama or an OpenAI-compatible API endpoint. When left at the default value, openai automatically uses https://api.openai.com/v1."
   ha_sensors_enabled:
     name: "Publish Home Assistant Sensors"
     description: "Automatically publish and update sensor.kassenbon_* entities in Home Assistant."

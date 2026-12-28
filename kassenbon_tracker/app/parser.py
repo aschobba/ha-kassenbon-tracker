@@ -79,6 +79,9 @@ MERCHANT_PATTERNS: list[tuple[str, str]] = [
     (r"\bb[äa]ckerei\b", "Bäckerei"),
 ]
 
+# Generic shop types: useful for detection, but too broad to replace a specific name such as "Bäckerei Schmidt"
+GENERIC_MERCHANTS = {"Apotheke", "Bäckerei"}
+
 # Exclusive store private-label / loyalty signals used as fallback when a receipt's logo is an image
 PRIVATE_LABEL_MERCHANT_PATTERNS: list[tuple[str, str]] = [
     (r"\bk[- ]?classic\b|\bk[- ]?bio\b|\bk[- ]?purland\b|\bk[- ]?faves\b|\bk[- ]?take\s*it\s*veggie\b|\bk[- ]?card\b", "Kaufland"),
@@ -119,13 +122,13 @@ SECTION_END_PATTERNS = re.compile(
 
 # German price at end of line: optional leading minus, digits, comma/dot, 2 decimals, optional trailing minus, optional tax flag
 PRICE_LINE_RE = re.compile(
-    r"^(?P<name>.+?)\s+(?P<sign>-)?(?P<amount>\d{1,4}[.,]\d{2})(?P<trail_minus>-)?(?:\s*(?P<eur>€|EUR))?(?:\s+(?P<tax>[A-D12*]{1,2}))?\s*$"
+    r"^(?P<name>.+?)\s+(?P<sign>-)?(?P<amount>\d{1,4}[.,]\d{2})(?P<trail_minus>-)?(?:\s*(?P<eur>€|EUR))?(?:\s+(?P<tax>[A-D12*]{1,2})(?:\s+\*)?)?\s*$"
 )
 
 # Standalone quantity / weight detail lines:
 # e.g. "2 Stk x 1,49" | "3 x 0,99 EUR" | "0,642 kg x 2,99 EUR/kg" | "2 * 1,29"
 QTY_DETAIL_RE = re.compile(
-    r"^\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|g|l|ml|stk\.?|st\.?|x|\*)?\s*[xX\*]\s*(?P<unit_price>\d{1,4}[.,]\d{2,3})\s*(?:€|EUR)?(?:/(?P<per_unit>kg|g|l|stk))?(?:\s+(?P<line_total>-?\d{1,4}[.,]\d{2}-?)(?:\s+[A-D12*])?)?\s*$",
+    r"^\s*(?P<qty>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|g|l|ml|stk\.?|st\.?|x|\*)?\s*[xX\*]\s*(?P<unit_price>\d{1,4}[.,]\d{2,3})\s*(?:€|EUR)?(?:/(?P<per_unit>kg|g|l|stk))?(?:\s+(?P<line_total>-?\d{1,4}[.,]\d{2}-?)(?:\s+[A-D12*]{1,2}(?:\s+\*)?)?)?\s*$",
     re.IGNORECASE,
 )
 
@@ -142,10 +145,13 @@ TOTAL_LINE_RE = re.compile(
     r"(?i)(?:summe|gesamt(?:betrag|summe)?|zu\s+zahlen|endbetrag|total)(?:\s+(?:eur|€))?\s*[:.]?\s*(?P<amount>\d{1,5}[.,]\d{2})\s*(?:€|EUR)?\b"
 )
 
+AMOUNT_RE = re.compile(r"(?<![\d.,])\d{1,5}[.,]\d{2}(?![\d.,]|\s*%)")
+
 # Date patterns
 DATE_DMY_RE = re.compile(r"\b(?P<d>[0-3]?\d)\.(?P<m>[01]?\d)\.(?P<y>20\d{2}|\d{2})\b")
 DATE_YMD_RE = re.compile(r"\b(?P<y>20\d{2})-(?P<m>[01]\d)-(?P<d>[0-3]\d)\b")
-TIME_RE = re.compile(r"\b(?P<h>[0-2]\d):(?P<m>[0-5]\d)(?::\d{2})?\b")
+# No \b in front: it would skip the hour in "T07:20:58" and read 20:58 instead
+TIME_RE = re.compile(r"(?<![\d:])(?P<h>[01]\d|2[0-3]):(?P<m>[0-5]\d)(?::\d{2})?(?!\d)")
 
 DEPOSIT_RE = re.compile(r"(?i)\b(pfand|leergut|einwegpfand|mehrwegpfand|dpg)\b")
 DISCOUNT_RE = re.compile(r"(?i)\b(rabatt|coupon|aktion|nachlass|sofortrabatt|lidl\s*plus|preisvorteil|gutschein)\b")
@@ -246,6 +252,15 @@ def extract_pdf_text(pdf_bytes: bytes, ocr_enabled: bool = True) -> tuple[str, b
     return text, False
 
 
+def normalize_merchant(name: str) -> str:
+    """Map branch / legal-entity names to the chain name (e.g. "REWE Markt GmbH" -> "REWE")."""
+    clean = re.sub(r"\s+", " ", name or "").strip()
+    for pattern, canonical in MERCHANT_PATTERNS:
+        if canonical not in GENERIC_MERCHANTS and re.search(pattern, clean, re.IGNORECASE):
+            return canonical
+    return clean
+
+
 def detect_merchant(text: str, filename: str = "") -> str:
     """Detect supermarket / merchant name from receipt text or filename."""
     lines = text.splitlines()
@@ -324,15 +339,23 @@ def detect_total(text: str) -> float | None:
     matches = list(TOTAL_LINE_RE.finditer(text))
     if not matches:
         return None
-    # Prefer the last explicit SUMME / GESAMT / ZU ZAHLEN line
+    # Prefer the last explicit SUMME / GESAMT / ZU ZAHLEN line. Rows with three or more amounts are the
+    # VAT table footer ("Gesamtbetrag 23,81 2,70 26,51" = net, tax, gross), whose first amount is the net
+    # value. Use those only if nothing else states a total, and then take the gross (largest) amount.
+    vat_table_total: float | None = None
     for match in reversed(matches):
-        try:
-            val = _to_float(match.group("amount"))
-            if val > 0:
-                return round(val, 2)
-        except ValueError:
+        pos = match.start("amount")
+        line_end = text.find("\n", pos)
+        line = text[text.rfind("\n", 0, pos) + 1 : line_end if line_end != -1 else len(text)]
+        amounts = [_to_float(a) for a in AMOUNT_RE.findall(line)]
+        if len(amounts) >= 3:
+            if vat_table_total is None and max(amounts) > 0:
+                vat_table_total = round(max(amounts), 2)
             continue
-    return None
+        val = _to_float(match.group("amount"))
+        if val > 0:
+            return round(val, 2)
+    return vat_table_total
 
 
 def parse_receipt_text(

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from typing import Iterable
 
 import httpx
 
 from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item
-from app.config import AppConfig
-from app.parser import ParsedItem, ParsedReceipt
+from app.config import DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, AppConfig
+from app.parser import ParsedItem, ParsedReceipt, detect_total, normalize_merchant
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,7 @@ Regeln:
 - Ignoriere Zahlungszeilen (EC-Karte, Bar, Rückgeld), MwSt-Tabellen, TSE-Daten und Fußzeilen.
 - Pfand/Leergut als is_deposit=true und Kategorie "Pfand & Leergut" (Leergutrückgabe mit negativem total_price).
 - Rabatte/Coupons als is_discount=true mit negativem total_price und Kategorie "Rabatte & Coupons".
+- total_price ist immer der auf der Artikelzeile gedruckte Betrag. Eine Folgezeile wie "2 Stk x 1,69" oder "Handeingabe E-Bon 0,995 kg" gehört zum Artikel darüber: Sie ist kein eigener Artikel, und total_price wird nicht noch einmal multipliziert.
 - Alle Beträge als Dezimalzahl mit Punkt (z. B. 1.99, nicht "1,99").
 """
 
@@ -111,12 +113,23 @@ def _call_gemini(config: AppConfig, receipt_text: str) -> dict:
     return _extract_json_block(text)
 
 
-def _call_openai(config: AppConfig, receipt_text: str) -> dict:
-    base_url = (config.ai_base_url or "https://api.openai.com/v1").rstrip("/")
+def _openai_endpoint(config: AppConfig) -> tuple[str, str]:
+    """Return (base_url, model), ignoring the pre-filled Ollama URL and Gemini model."""
+    base_url = (config.ai_base_url or "").strip().rstrip("/")
+    if not base_url or base_url == DEFAULT_AI_BASE_URL:
+        base_url = "https://api.openai.com/v1"
     if not base_url.endswith("/v1") and "openai.com" in base_url:
         base_url = f"{base_url}/v1"
+    model = (config.ai_model or "").strip()
+    # Other OpenAI-compatible endpoints may really serve a Gemini model, so keep it there
+    if not model or (model == DEFAULT_AI_MODEL and "openai.com" in base_url):
+        model = "gpt-4o-mini"
+    return base_url, model
+
+
+def _call_openai(config: AppConfig, receipt_text: str) -> dict:
+    base_url, model = _openai_endpoint(config)
     url = f"{base_url}/chat/completions"
-    model = config.ai_model or "gpt-4o-mini"
     payload = {
         "model": model,
         "temperature": 0.1,
@@ -138,7 +151,7 @@ def _call_openai(config: AppConfig, receipt_text: str) -> dict:
 def _call_ollama(config: AppConfig, receipt_text: str) -> dict:
     base_url = (config.ai_base_url or "http://localhost:11434").rstrip("/")
     url = f"{base_url}/api/chat"
-    model = config.ai_model or "llama3.2"
+    model = config.ai_model if config.ai_model and config.ai_model != DEFAULT_AI_MODEL else "llama3.2"
     payload = {
         "model": model,
         "stream": False,
@@ -154,6 +167,45 @@ def _call_ollama(config: AppConfig, receipt_text: str) -> dict:
         data = resp.json()
     text = data["message"]["content"]
     return _extract_json_block(text)
+
+
+def _name_key(name: str) -> str:
+    """Comparison key for item names; the AI may drop punctuation or a leading pack size."""
+    return re.sub(r"^\d+\s+|[^\w]+", "", name.lower())
+
+
+def _has_custom_rule_match(raw_name: str, custom_rules: list[CustomRule]) -> bool:
+    lowered = raw_name.lower()
+    for rule in custom_rules:
+        pat = rule.pattern.strip().lower()
+        if not pat:
+            continue
+        if (rule.match_type == "exact" and lowered == pat) or (
+            rule.match_type == "contains" and pat in lowered
+        ):
+            return True
+    return False
+
+
+def _merge_ai_categories(
+    local_items: list[ParsedItem],
+    ai_items: list[ParsedItem],
+    custom_rules: list[CustomRule] = [],
+) -> list[ParsedItem]:
+    """Keep the printed names, quantities and prices, and take category and product group from the AI."""
+    by_name = {_name_key(it.raw_name): it for it in ai_items}
+    merged: list[ParsedItem] = []
+    for item in local_items:
+        match = by_name.get(_name_key(item.raw_name))
+        if (
+            match
+            and not item.is_deposit
+            and not item.is_discount
+            and not _has_custom_rule_match(item.raw_name, custom_rules)
+        ):
+            item = replace(item, category=match.category, product_group=match.product_group)
+        merged.append(item)
+    return merged
 
 
 def enhance_with_ai(
@@ -193,23 +245,13 @@ def enhance_with_ai(
         ai_group = str(raw_item.get("product_group") or raw_name).strip()
 
         # Respect user's explicit custom rules even when AI is enabled
-        if custom_rules_list:
-            rule_cat, rule_group = categorize_item(
+        if custom_rules_list and _has_custom_rule_match(raw_name, custom_rules_list):
+            ai_cat, ai_group = categorize_item(
                 raw_name,
                 custom_rules=custom_rules_list,
                 is_deposit=is_deposit,
                 is_discount=is_discount,
             )
-            # Only override AI if an explicit custom rule matched
-            for rule in custom_rules_list:
-                pat = rule.pattern.strip().lower()
-                if not pat:
-                    continue
-                if (rule.match_type == "exact" and raw_name.lower() == pat) or (
-                    rule.match_type == "contains" and pat in raw_name.lower()
-                ):
-                    ai_cat, ai_group = rule_cat, rule_group
-                    break
 
         try:
             qty = float(raw_item.get("quantity") or 1.0)
@@ -235,16 +277,26 @@ def enhance_with_ai(
     if not ai_items:
         return local_result
 
-    merchant = str(data.get("merchant") or local_result.merchant).strip() or local_result.merchant
+    merchant = normalize_merchant(str(data.get("merchant") or "")) or local_result.merchant
     receipt_date = str(data.get("receipt_date") or local_result.receipt_date).strip()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", receipt_date):
         receipt_date = local_result.receipt_date
     receipt_time = str(data.get("receipt_time") or local_result.receipt_time).strip()
+    if receipt_time and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", receipt_time):
+        receipt_time = local_result.receipt_time
 
     try:
         total_amount = round(float(data.get("total_amount") or local_result.total_amount), 2)
     except (TypeError, ValueError):
         total_amount = local_result.total_amount
+
+    # Language models miscalculate line totals (e.g. "3 Stk x 3,69" next to 11,07). If the locally read
+    # prices add up to the stated total, they are right, so only the AI's categories are used.
+    stated_total = detect_total(local_result.raw_text)
+    local_sum = round(sum(i.total_price for i in local_result.items), 2)
+    if local_result.items and stated_total is not None and abs(local_sum - stated_total) <= 0.05:
+        ai_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
+        total_amount = stated_total
 
     items_sum = round(sum(i.total_price for i in ai_items), 2)
     if total_amount <= 0:

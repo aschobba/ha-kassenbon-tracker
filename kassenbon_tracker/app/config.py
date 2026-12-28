@@ -15,6 +15,12 @@ def _parse_csv(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
+# Pre-filled add-on options (see config.yaml). The model belongs to Gemini and the URL to Ollama, so
+# ai_enhancer treats them as "not set" for the other providers.
+DEFAULT_AI_MODEL = "gemini-2.5-flash"
+DEFAULT_AI_BASE_URL = "http://localhost:11434"
+
+
 @dataclass
 class AppConfig:
     # Storage paths
@@ -46,8 +52,8 @@ class AppConfig:
     ai_provider: str = "none"  # none | gemini | openai | ollama
     ai_mode: str = "fallback"  # fallback | always
     ai_api_key: str = ""
-    ai_model: str = "gemini-2.5-flash"
-    ai_base_url: str = "http://localhost:11434"
+    ai_model: str = DEFAULT_AI_MODEL
+    ai_base_url: str = DEFAULT_AI_BASE_URL
 
     # Home Assistant integration
     ha_sensors_enabled: bool = True

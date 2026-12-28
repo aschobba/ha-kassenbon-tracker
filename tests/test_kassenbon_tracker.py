@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -210,6 +211,190 @@ def test_kaufland_not_misclassified_as_netto_due_to_vat_table():
     SUMME                             1,09
     """
     assert detect_merchant(real_netto, filename="bon.pdf") == "Netto"
+
+
+REWE_VAT_TEXT = """
+REWE Markt GmbH
+17.09.2026 18:14
+BIO BANANEN                      1,89 B
+KERRYGOLD BUTTER                24,62 B
+SUMME EUR 26,51
+Geg. Mastercard EUR 26,51
+Steuer % Netto Steuer Brutto
+B= 7,0% 23,81 2,70 26,51
+Gesamtbetrag 23,81 2,70 26,51
+"""
+
+
+def test_total_is_gross_not_net_from_vat_table():
+    from app.parser import detect_total, parse_receipt_text
+
+    parsed = parse_receipt_text(REWE_VAT_TEXT)
+    assert parsed.total_amount == 26.51
+    assert parsed.confidence == 0.98
+
+    # Without a SUMME line, the gross column of the VAT table is used, whatever the column order
+    assert detect_total("Gesamtbetrag 23,81 2,70 26,51") == 26.51
+    assert detect_total("Gesamtbetrag 26,51 23,81 2,70") == 26.51
+    assert detect_total("Gesamtbetrag 19,00 % 2,94 0,56 3,50") == 3.50
+    # The last ordinary total line still wins, also when the amount is on the next line
+    assert detect_total("Zwischensumme 30,00\nSUMME EUR 26,51") == 26.51
+    assert detect_total("SUMME EUR\n26,51") == 26.51
+    assert detect_total("BANANEN 1,89 B") is None
+
+
+def test_normalize_merchant():
+    from app.parser import normalize_merchant
+
+    for name in ("REWE", "REWE Markt", "REWE Markt GmbH", "REWE Radke oHG", " Rewe  Center "):
+        assert normalize_merchant(name) == "REWE"
+    assert normalize_merchant("ALDI SÜD") == "ALDI Süd"
+    assert normalize_merchant("Bäckerei Schmidt") == "Bäckerei Schmidt"
+    assert normalize_merchant("Hofladen  Meier") == "Hofladen Meier"
+    assert normalize_merchant("") == ""
+
+
+@pytest.mark.parametrize(
+    ("base_url", "model", "expected"),
+    [
+        ("http://localhost:11434", "gemini-2.5-flash", ("https://api.openai.com/v1", "gpt-4o-mini")),
+        ("http://localhost:11434/", "gpt-4o", ("https://api.openai.com/v1", "gpt-4o")),
+        ("", "", ("https://api.openai.com/v1", "gpt-4o-mini")),
+        ("https://api.openai.com", "gpt-4o", ("https://api.openai.com/v1", "gpt-4o")),
+        ("http://192.168.1.50:1234/v1", "gemini-2.5-flash", ("http://192.168.1.50:1234/v1", "gemini-2.5-flash")),
+        ("http://localhost:11434/v1", "llama3.2", ("http://localhost:11434/v1", "llama3.2")),
+    ],
+)
+def test_openai_ignores_defaults_of_other_providers(monkeypatch, base_url, model, expected):
+    import httpx
+
+    from app import ai_enhancer
+    from app.config import AppConfig
+    from app.parser import parse_receipt_text
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append((str(request.url), json.loads(request.content)["model"]))
+        content = {
+            "merchant": "REWE Radke oHG",
+            "receipt_date": "2026-09-17",
+            "receipt_time": "28:99",
+            "total_amount": 26.51,
+            "items": [{"raw_name": "BIO BANANEN", "category": "Obst & Gemüse", "total_price": 26.51}],
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(content)}}]})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        ai_enhancer.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
+    )
+    config = AppConfig(
+        ai_provider="openai", ai_mode="always", ai_api_key="test", ai_base_url=base_url, ai_model=model
+    )
+    result = ai_enhancer.enhance_with_ai(config, parse_receipt_text(REWE_VAT_TEXT))
+    assert sent == [(f"{expected[0]}/chat/completions", expected[1])]
+    assert result.parser_used == "hybrid:openai"
+    assert result.merchant == "REWE"
+    assert result.receipt_time == "18:14"
+
+
+REWE_QTY_TEXT = """
+REWE Markt
+EUR
+TRINKGLAS KLEIN 20,95 A *
+Treuerabatt -19,95 A
+9 WEIZEN BROETCH 2,29 B
+APFEL ROT 1,98 B
+Handeingabe E-Bon 0,995 kg
+PUMPKIN SPICE 11,07 B
+3 Stk x 3,69
+PFAND 0,48 EUR 0,48 A *
+--------------------------------------
+SUMME EUR 16,82
+Geg. VISA EUR 16,82
+Steuer % Netto Steuer Brutto
+Gesamtbetrag 15,60 1,22 16,82
+TSE-Start: 2026-09-24T07:20:58.000
+24.09.2026 07:20 Bon-Nr.:1
+"""
+
+
+def test_rewe_items_with_star_flag_and_tse_time():
+    from app.parser import parse_receipt_text
+
+    parsed = parse_receipt_text(REWE_QTY_TEXT)
+    assert parsed.receipt_time == "07:20"
+    assert parsed.total_amount == 16.82
+    assert parsed.confidence == 0.98
+    assert [i.total_price for i in parsed.items] == [20.95, -19.95, 2.29, 1.98, 11.07, 0.48]
+
+
+def test_ai_supplies_categories_but_not_prices_when_local_prices_add_up(monkeypatch):
+    from app import ai_enhancer
+    from app.categorizer import CustomRule
+    from app.config import AppConfig
+    from app.parser import parse_receipt_text
+
+    wrong = {
+        "merchant": "REWE",
+        "receipt_date": "2026-09-24",
+        "total_amount": 16.82,
+        "items": [
+            {"raw_name": "WEIZEN BROETCH", "category": "Backwaren & Brot", "product_group": "Brötchen",
+             "quantity": 9, "unit_price": 2.29, "total_price": 20.61},
+            {"raw_name": "PUMPKIN SPICE", "category": "Kaffee & Tee", "product_group": "Kaffee",
+             "quantity": 11.07, "unit_price": 3.69, "total_price": 40.92},
+        ],
+    }
+    monkeypatch.setattr(ai_enhancer, "_call_openai", lambda config, text: wrong)
+    config = AppConfig(ai_provider="openai", ai_mode="always", ai_api_key="test")
+
+    result = ai_enhancer.enhance_with_ai(config, parse_receipt_text(REWE_QTY_TEXT))
+    by_name = {i.raw_name: i for i in result.items}
+    assert round(sum(i.total_price for i in result.items), 2) == 16.82
+    assert result.confidence == 0.96
+    assert by_name["9 WEIZEN BROETCH"].category == "Backwaren & Brot"
+    assert by_name["9 WEIZEN BROETCH"].total_price == 2.29
+    assert (by_name["PUMPKIN SPICE"].category, by_name["PUMPKIN SPICE"].quantity) == ("Kaffee & Tee", 3.0)
+
+    # Explicit user custom rules win over AI categories even during local-price merge
+    rules = [CustomRule(id=1, pattern="9 weizen", match_type="contains", category="Süßwaren & Snacks", product_group="Mein Gebäck")]
+    local_with_rule = parse_receipt_text(REWE_QTY_TEXT, custom_rules=rules)
+    merged_with_rule = ai_enhancer.enhance_with_ai(config, local_with_rule, custom_rules=rules)
+    merged_by_name = {i.raw_name: i for i in merged_with_rule.items}
+    assert merged_by_name["9 WEIZEN BROETCH"].category == "Süßwaren & Snacks"
+    assert merged_by_name["9 WEIZEN BROETCH"].product_group == "Mein Gebäck"
+
+    # Local prices that do not add up are still replaced by the AI result
+    broken = parse_receipt_text(REWE_QTY_TEXT.replace("APFEL ROT 1,98 B", "APFEL ROT"))
+    assert len(ai_enhancer.enhance_with_ai(config, broken).items) == 2
+
+
+def test_existing_merchants_are_merged_on_startup(tmp_path: Path):
+    from app.database import Database
+    from app.parser import ParsedReceipt
+
+    db_path = tmp_path / "test.db"
+    db = Database(db_path)
+    ids = []
+    for idx, name in enumerate(["REWE", "REWE Markt", "REWE Radke oHG", "Hofladen Meier"]):
+        ids.append(
+            db.save_receipt(
+                ParsedReceipt(merchant=name, receipt_date="2026-09-17", total_amount=1.0),
+                file_hash=str(idx),
+                source="upload",
+                filename="bon.pdf",
+            )
+        )
+    migrated_db = Database(db_path)
+    merchants = sorted(r["merchant"] for r in migrated_db.list_receipts())
+    assert merchants == ["Hofladen Meier", "REWE", "REWE", "REWE"]
+
+    # Manual merchant edits after the one-time migration must survive restarts
+    migrated_db.update_receipt(ids[0], merchant="REWE Lieferservice")
+    merchants_after_restart = sorted(r["merchant"] for r in Database(db_path).list_receipts())
+    assert merchants_after_restart == ["Hofladen Meier", "REWE", "REWE", "REWE Lieferservice"]
 
 
 def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkeypatch):

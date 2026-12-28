@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.9
+
+- **Fix: Netto- statt Bruttobetrag als Bonsumme**: Bei Bons mit MwSt-Tabelle (z. B. REWE: `Gesamtbetrag 23,81 2,70 26,51`) übernahm der lokale Parser den Nettobetrag. Jetzt zählt die Zeile `SUMME`, ersatzweise der Bruttobetrag der Tabelle. Bereits importierte, lokal gelesene Bons bitte einmal über *Details → ↻ Neu auslesen* aktualisieren.
+- **Fix: OpenAI ohne weitere Anpassung nutzbar**: Mit `ai_provider: openai` werden die vorbelegten Werte für Ollama (`http://localhost:11434`) und Gemini (`gemini-2.5-flash`) ignoriert und durch `https://api.openai.com/v1` und `gpt-4o-mini` ersetzt (bisher: `Connection refused`). Bei `ollama` wird statt des Gemini-Modells `llama3.2` verwendet.
+- **Fix: Falsche Artikelpreise durch die KI**: Mengenzeilen wie `3 Stk x 3,69` wurden teils doppelt multipliziert oder als eigener Artikel gezählt. Ergeben die lokal gelesenen Preise genau die Bonsumme, werden sie jetzt beibehalten, und die KI liefert nur Kategorie und Produktgruppe.
+- **Fix: Artikel mit `A *`** (REWE: nicht rabattfähig, z. B. Pfand) wurden vom lokalen Parser übersprungen.
+- **Fix: Uhrzeit** aus TSE-Zeitstempeln: `2026-09-24T07:20:58` ergab `20:58` statt `07:20`.
+- **Einheitliche Händlernamen**: Von der KI gelieferte Filial- und Firmennamen wie `REWE Markt GmbH` werden der Kette (`REWE`) zugeordnet. Bestehende Einträge werden beim Start automatisch zusammengeführt.
+
 ## 1.0.8
 
 - **Vorgebaute Multi-Arch-Container-Images (`ghcr.io`)**: Installation und Updates in Home Assistant laden jetzt direkt das fertige Image (`amd64`, `arm64`, `armv7`) statt lokal auf dem Gerät zu bauen – deutlich schneller und ressourcenschonender bei identischem Funktionsumfang.

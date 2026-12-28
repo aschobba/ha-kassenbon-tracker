@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.categorizer import CustomRule
-from app.parser import ParsedItem, ParsedReceipt
+from app.parser import ParsedItem, ParsedReceipt, normalize_merchant
 
 
 SCHEMA_SQL = """
@@ -118,6 +118,28 @@ class Database:
     def _init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            self._normalize_merchants(conn)
+
+    @staticmethod
+    def _normalize_merchants(conn: sqlite3.Connection) -> None:
+        """One-time migration: merge branch names stored by earlier versions (e.g. "REWE Markt GmbH") into the chain name."""
+        migration_key = "migration_normalize_merchants_v1"
+        done = conn.execute(
+            "SELECT 1 FROM ui_preferences WHERE key = ?", (migration_key,)
+        ).fetchone()
+        if done:
+            return
+        rows = conn.execute("SELECT DISTINCT merchant FROM receipts").fetchall()
+        if not rows:
+            return
+        for row in rows:
+            canonical = normalize_merchant(row["merchant"])
+            if canonical and canonical != row["merchant"]:
+                conn.execute("UPDATE receipts SET merchant = ? WHERE merchant = ?", (canonical, row["merchant"]))
+        conn.execute(
+            "INSERT OR REPLACE INTO ui_preferences (key, value, updated_at) VALUES (?, '1', ?)",
+            (migration_key, _utcnow()),
+        )
 
     # --- Receipts ---
 

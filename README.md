@@ -146,8 +146,8 @@ Standardmäßig arbeitet das Add-on **100 % lokal und kostenlos**. Bei Bedarf ka
 | `ai_provider` | `none` | `none` (rein lokal), `gemini`, `openai` oder `ollama` (lokal im Heimnetz) |
 | `ai_mode` | `fallback` | `fallback` = erst lokaler Parser, KI nur bei niedriger Sicherheit oder vielen „Sonstiges“-Artikeln; `always` = immer KI nutzen |
 | `ai_api_key` | `""` | API-Schlüssel für Gemini oder OpenAI (für Ollama leer lassen) |
-| `ai_model` | `gemini-2.5-flash` | Modellname, z. B. `gemini-2.5-flash`, `gpt-4o-mini` oder `llama3.2` |
-| `ai_base_url` | `http://localhost:11434` | URL für lokales Ollama (z. B. `http://192.168.1.50:11434`) oder OpenAI-kompatible APIs |
+| `ai_model` | `gemini-2.5-flash` | Modellname, z. B. `gemini-2.5-flash`, `gpt-4o-mini` oder `llama3.2`. Beim Standardwert nutzt `openai` automatisch `gpt-4o-mini` und `ollama` `llama3.2` |
+| `ai_base_url` | `http://localhost:11434` | URL für lokales Ollama (z. B. `http://192.168.1.50:11434`) oder OpenAI-kompatible APIs. Beim Standardwert nutzt `openai` automatisch `https://api.openai.com/v1` |
 
 ### 5. Home Assistant Sensoren & Allgemeines
 

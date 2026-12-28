@@ -64,10 +64,10 @@ configuration:
     description: "API-Key für Gemini oder OpenAI (für lokales Ollama nicht erforderlich)."
   ai_model:
     name: "KI-Modell"
-    description: "Modellname (z. B. gemini-2.5-flash, gpt-4o-mini oder llama3.2 für Ollama)."
+    description: "Modellname (z. B. gemini-2.5-flash, gpt-4o-mini oder llama3.2). Bleibt der Standardwert stehen, nutzt openai automatisch gpt-4o-mini und ollama llama3.2."
   ai_base_url:
     name: "KI Basis-URL (für Ollama / kompatible APIs)"
-    description: "Basis-URL für Ollama (z. B. http://192.168.1.50:11434) oder einen OpenAI-kompatiblen Endpunkt."
+    description: "Basis-URL für Ollama (z. B. http://192.168.1.50:11434) oder einen OpenAI-kompatiblen Endpunkt. Bleibt der Standardwert stehen, nutzt openai automatisch https://api.openai.com/v1."
   ha_sensors_enabled:
     name: "Home Assistant Sensoren veröffentlichen"
     description: "Erstellt und aktualisiert automatisch Sensoren (sensor.kassenbon_*) in Home Assistant."
