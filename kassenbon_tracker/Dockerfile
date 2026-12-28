@@ -12,6 +12,9 @@ RUN set -eux; \
         apt-get update && apt-get install -y --no-install-recommends \
             python3 \
             python3-venv \
+            libffi8 \
+            libjpeg62-turbo \
+            zlib1g \
             tesseract-ocr \
             tesseract-ocr-deu \
             poppler-utils \
@@ -41,9 +44,35 @@ RUN set -eux; \
 WORKDIR /app
 
 COPY requirements.txt /app/requirements.txt
-RUN python3 -m venv --system-site-packages /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir -r /app/requirements.txt
+RUN set -eux; \
+    NEED_BUILD_DEPS=0; \
+    if command -v apt-get >/dev/null 2>&1; then \
+        case "$(uname -m)" in \
+            armv7*|armhf*) \
+                NEED_BUILD_DEPS=1; \
+                apt-get update && apt-get install -y --no-install-recommends \
+                    gcc \
+                    libc6-dev \
+                    libffi-dev \
+                    libjpeg62-turbo-dev \
+                    zlib1g-dev \
+                    pkg-config; \
+                ;; \
+        esac; \
+    fi; \
+    python3 -m venv --system-site-packages /opt/venv; \
+    /opt/venv/bin/pip install --no-cache-dir --upgrade pip; \
+    /opt/venv/bin/pip install --no-cache-dir -r /app/requirements.txt; \
+    if [ "$NEED_BUILD_DEPS" = "1" ]; then \
+        apt-get purge -y --auto-remove \
+            gcc \
+            libc6-dev \
+            libffi-dev \
+            libjpeg62-turbo-dev \
+            zlib1g-dev \
+            pkg-config; \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
 
 COPY app /app/app
 COPY run.sh /app/run.sh
