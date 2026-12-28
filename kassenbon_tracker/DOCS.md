@@ -80,3 +80,4 @@ entities:
 
 - Projekt-Website: [keesedip.github.io/ha-kassenbon-tracker](https://keesedip.github.io/ha-kassenbon-tracker/)
 - GitHub-Repository: [keesedip/ha-kassenbon-tracker](https://github.com/keesedip/ha-kassenbon-tracker)
+- Projekt freiwillig unterstützen: [☕ PayPal](https://www.paypal.me/payfourit)

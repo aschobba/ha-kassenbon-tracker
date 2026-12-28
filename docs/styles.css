@@ -722,6 +722,36 @@ code {
   color: var(--accent);
 }
 
+/* Subtle Support Strip */
+.support-strip {
+  padding: 0 0 56px;
+}
+
+.support-box {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 18px 22px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.support-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9rem;
+}
+
+.support-text span {
+  color: var(--muted);
+}
+
 /* Lightbox */
 .lightbox {
   position: fixed;

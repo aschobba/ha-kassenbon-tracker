@@ -267,6 +267,14 @@ mode: single
 
 ---
 
+## Projekt unterstützen
+
+Das Add-on ist und bleibt komplett kostenlos und Open Source. Wenn dir der Kassenbon Tracker im Alltag hilft und du dich freiwillig für einen Kaffee bedanken möchtest:
+
+☕ [Über PayPal unterstützen](https://www.paypal.me/payfourit)
+
+---
+
 ## Lizenz
 
 MIT
