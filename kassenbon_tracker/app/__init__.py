@@ -1,3 +1,3 @@
 """Kassenbon Tracker - Home Assistant Add-on."""
 
-__version__ = "1.0.7"
+__version__ = "1.0.8"

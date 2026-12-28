@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+- **Vorgebaute Multi-Arch-Container-Images (`ghcr.io`)**: Installation und Updates in Home Assistant laden jetzt direkt das fertige Image (`amd64`, `arm64`, `armv7`) statt lokal auf dem Gerät zu bauen – deutlich schneller und ressourcenschonender bei identischem Funktionsumfang.
+
 ## 1.0.7
 
 - **Optionaler PDF-Archivordner (`archive_folder`)**: Alle per IMAP, Web-Upload oder Ordner importierten Original-PDFs können jetzt zusätzlich nach Jahr sortiert (`<Archivordner>/<YYYY>/<Datum>_<Händler>_<Hash>_<Dateiname>.pdf`) z. B. in `/share/kassenbons/archiv` oder `/media/kassenbons` gespiegelt werden – direkt über Samba erreichbar.
