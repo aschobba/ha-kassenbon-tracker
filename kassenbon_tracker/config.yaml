@@ -3,6 +3,7 @@ version: "1.0.7"
 slug: "kassenbon_tracker"
 description: "Liest PDF-Kassenbons automatisch per IMAP oder lokalem Ordner aus, kategorisiert & gruppiert Produkte und erstellt Kostenverläufe sowie Home Assistant Sensoren."
 url: "https://github.com/keesedip/ha-kassenbon-tracker"
+image: "ghcr.io/keesedip/kassenbon-tracker"
 arch:
   - aarch64
   - amd64
