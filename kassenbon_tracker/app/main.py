@@ -163,6 +163,7 @@ class ItemUpdatePayload(BaseModel):
     product_group: str | None = None
     category: str | None = None
     quantity: float | None = None
+    unit_price: float | None = None
     total_price: float | None = None
     save_rule: bool = False
     rule_pattern: str | None = None
@@ -379,6 +380,7 @@ def update_item(item_id: int, payload: ItemUpdatePayload) -> dict[str, Any]:
         product_group=payload.product_group,
         category=payload.category,
         quantity=payload.quantity,
+        unit_price=payload.unit_price,
         total_price=payload.total_price,
     )
     if not updated:

@@ -392,6 +392,7 @@ class Database:
         quantity: float | None = None,
         total_price: float | None = None,
         raw_name: str | None = None,
+        unit_price: float | None = None,
     ) -> dict[str, Any] | None:
         updates = ["manual_override = 1"]
         params: list[Any] = []
@@ -407,6 +408,9 @@ class Database:
         if quantity is not None:
             updates.append("quantity = ?")
             params.append(round(float(quantity), 3))
+        if unit_price is not None:
+            updates.append("unit_price = ?")
+            params.append(round(float(unit_price), 2))
         if total_price is not None:
             updates.append("total_price = ?")
             params.append(round(float(total_price), 2))

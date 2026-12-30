@@ -525,13 +525,11 @@ function parseDecimalInput(val, fallback = 0) {
   return Number.isFinite(num) ? num : fallback;
 }
 
-// "2 × 3,35 €" below the line total. Keeps the printed unit price as long as it matches quantity and total.
-function unitPriceHint(qty, total, unit, storedUnitPrice, cur) {
-  if (!(qty > 0) || qty === 1) return "";
+// Printed unit price as long as it matches quantity and total, otherwise derived from the two.
+function unitPriceFor(qty, total, storedUnitPrice) {
+  if (!(qty > 0)) return total;
   const matches = Math.abs(qty * storedUnitPrice - total) <= 0.01 + qty * 0.005;
-  const amount = qty.toLocaleString("de-DE", { maximumFractionDigits: 3 });
-  const unitLabel = unit && unit !== "Stk" ? ` ${unit}` : "";
-  return `${amount}${unitLabel} × ${fmtCurrency(matches ? storedUnitPrice : total / qty, cur)}`;
+  return matches ? storedUnitPrice : total / qty;
 }
 
 function updateModalSaveButtonLabel() {
@@ -548,6 +546,7 @@ async function saveItemRow(row) {
     product_group: row.querySelector(".item-group").value.trim(),
     category: row.querySelector(".item-cat").value,
     quantity: parseDecimalInput(row.querySelector(".item-qty").value, 1),
+    unit_price: parseDecimalInput(row.querySelector(".item-unit-price").value, 0),
     total_price: parseDecimalInput(row.querySelector(".item-price").value, 0),
     save_rule: row.querySelector(".item-save-rule").checked,
     apply_to_existing: true,
@@ -624,8 +623,13 @@ async function openReceiptModal(receiptId) {
           </td>
           <td><input type="text" class="item-group" value="${escapeHtml(it.product_group)}" style="width:140px;" /></td>
           <td><select class="item-cat">${catOptions}</select></td>
-          <td class="num"><input type="number" step="0.01" class="item-qty" value="${it.quantity}" style="width:68px;" /></td>
-          <td class="num"><input type="number" step="0.01" class="item-price" value="${Number(it.total_price).toFixed(2)}" style="width:82px;" /><div class="item-unit-hint muted" style="font-size:0.75rem;margin-top:3px;white-space:nowrap;"></div></td>
+          <td class="num"><input type="number" step="0.01" class="item-qty" value="${it.quantity}" style="width:80px;" /></td>
+          <td class="num"><input type="number" step="0.01" class="item-unit-price" style="width:82px;" />${
+            it.unit && it.unit !== "Stk"
+              ? `<div class="muted" style="font-size:0.75rem;margin-top:3px;">pro ${escapeHtml(it.unit)}</div>`
+              : ""
+          }</td>
+          <td class="num"><input type="number" step="0.01" class="item-price" value="${Number(it.total_price).toFixed(2)}" style="width:82px;" /></td>
           <td class="num"><button class="btn btn-primary btn-sm btn-save-item" type="button" title="Diese Position speichern">✓</button></td>
         </tr>`
       )
@@ -637,18 +641,22 @@ async function openReceiptModal(receiptId) {
       if (!row) return;
       row.querySelector(".item-cat").value = it.category;
 
-      const updateHint = () => {
-        row.querySelector(".item-unit-hint").textContent = unitPriceHint(
-          parseDecimalInput(row.querySelector(".item-qty").value, 0),
-          parseDecimalInput(row.querySelector(".item-price").value, 0),
-          it.unit,
-          Number(it.unit_price),
-          rec.currency || "EUR"
-        );
+      // The line total is what the receipt states: a new quantity changes the unit price, not the total.
+      const qtyInput = row.querySelector(".item-qty");
+      const unitInput = row.querySelector(".item-unit-price");
+      const totalInput = row.querySelector(".item-price");
+      const updateUnitPrice = () => {
+        const qty = parseDecimalInput(qtyInput.value, 0);
+        const total = parseDecimalInput(totalInput.value, 0);
+        unitInput.value = unitPriceFor(qty, total, Number(it.unit_price)).toFixed(2);
       };
-      row.querySelector(".item-qty").addEventListener("input", updateHint);
-      row.querySelector(".item-price").addEventListener("input", updateHint);
-      updateHint();
+      qtyInput.addEventListener("input", updateUnitPrice);
+      totalInput.addEventListener("input", updateUnitPrice);
+      unitInput.addEventListener("input", () => {
+        const qty = parseDecimalInput(qtyInput.value, 0);
+        if (qty > 0) totalInput.value = (qty * parseDecimalInput(unitInput.value, 0)).toFixed(2);
+      });
+      updateUnitPrice();
 
       const markDirty = () => {
         row.dataset.dirty = "true";

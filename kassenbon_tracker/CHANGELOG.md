@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.14
+
+- **Einzelpreis als eigene, bearbeitbare Spalte im Bon**: Ein geänderter Einzelpreis passt den Gesamtpreis an; eine geänderte Menge oder ein geänderter Gesamtpreis passt den Einzelpreis an. Bei gewogener Ware steht die Einheit darunter (`pro kg`).
+
 ## 1.0.13
 
 - **Klarere Anzeige im Bon**: Die Spalte heißt jetzt „Gesamtpreis“, und bei Mengen ungleich 1 steht darunter der Stückpreis (`2 × 3,35 €`).

@@ -642,6 +642,7 @@ def test_unit_price_follows_manual_edits(tmp_path: Path):
     item_id = db.get_receipt(rid)["items"][0]["id"]
     assert db.update_item(item_id, quantity=2)["unit_price"] == 3.35
     assert db.update_item(item_id, total_price=8.0)["unit_price"] == 4.0
+    assert db.update_item(item_id, unit_price=3.0, total_price=6.0)["unit_price"] == 3.0
     # Weighed goods: the printed price per kg still fits and stays as it is
     with db.connect() as conn:
         conn.execute("UPDATE receipt_items SET quantity = 0.335, unit_price = 2.99, total_price = 1.0")
