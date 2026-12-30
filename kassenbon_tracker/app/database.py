@@ -194,6 +194,16 @@ class Database:
     def replace_receipt_parse(self, receipt_id: int, parsed: ParsedReceipt) -> None:
         now = _utcnow()
         with self.connect() as conn:
+            manual_rows = conn.execute(
+                "SELECT * FROM receipt_items WHERE receipt_id = ? AND manual_override = 1 ORDER BY id",
+                (receipt_id,),
+            ).fetchall()
+            kept, lost = self._match_manual_overrides(manual_rows, parsed.items)
+            warnings = list(parsed.warnings)
+            if lost:
+                warnings.append(
+                    f"{lost} manuelle Korrektur(en) konnten beim Neu-Auslesen nicht zugeordnet werden."
+                )
             conn.execute(
                 """
                 UPDATE receipts
@@ -209,7 +219,7 @@ class Database:
                     round(parsed.total_amount, 2),
                     parsed.parser_used,
                     round(parsed.confidence, 2),
-                    json.dumps(parsed.warnings, ensure_ascii=False),
+                    json.dumps(warnings, ensure_ascii=False),
                     parsed.raw_text,
                     now,
                     receipt_id,
@@ -217,6 +227,34 @@ class Database:
             )
             conn.execute("DELETE FROM receipt_items WHERE receipt_id = ?", (receipt_id,))
             self._insert_items(conn, receipt_id, parsed.items)
+            new_ids = [
+                r["id"]
+                for r in conn.execute(
+                    "SELECT id FROM receipt_items WHERE receipt_id = ? ORDER BY id", (receipt_id,)
+                ).fetchall()
+            ]
+            for idx, row in kept.items():
+                conn.execute(
+                    "UPDATE receipt_items SET category = ?, product_group = ?, manual_override = 1 WHERE id = ?",
+                    (row["category"], row["product_group"], new_ids[idx]),
+                )
+
+    @staticmethod
+    def _match_manual_overrides(
+        manual_rows: list[sqlite3.Row], items: list[ParsedItem]
+    ) -> tuple[dict[int, sqlite3.Row], int]:
+        """Map manually categorized rows to re-read items (same name, preferably same price)."""
+        matched: dict[int, sqlite3.Row] = {}
+        lost = 0
+        for row in manual_rows:
+            name = row["raw_name"].strip().lower()
+            free = [i for i, it in enumerate(items) if i not in matched and it.raw_name.strip().lower() == name]
+            if not free:
+                lost += 1
+                continue
+            same_price = [i for i in free if abs(items[i].total_price - row["total_price"]) < 0.005]
+            matched[(same_price or free)[0]] = row
+        return matched, lost
 
     def _insert_items(self, conn: sqlite3.Connection, receipt_id: int, items: list[ParsedItem]) -> None:
         conn.executemany(
@@ -475,22 +513,31 @@ class Database:
             return cur.rowcount > 0
 
     def reapply_all_rules(self, include_manual_overrides: bool = False) -> int:
-        from app.categorizer import categorize_item
+        from app.categorizer import categorize_item, match_custom_rule
 
         rules = self.list_rules()
         updated = 0
         with self.connect() as conn:
-            where = "" if include_manual_overrides else "WHERE manual_override = 0"
+            where = "" if include_manual_overrides else "WHERE ri.manual_override = 0"
             rows = conn.execute(
-                f"SELECT id, raw_name, product_group, category, is_deposit, is_discount FROM receipt_items {where}"
+                "SELECT ri.id, ri.raw_name, ri.product_group, ri.category, ri.is_deposit, ri.is_discount, "
+                "r.parser_used FROM receipt_items ri JOIN receipts r ON r.id = ri.receipt_id "
+                f"{where}"
             ).fetchall()
             for r in rows:
-                new_cat, new_grp = categorize_item(
-                    r["raw_name"],
-                    custom_rules=rules,
-                    is_deposit=bool(r["is_deposit"]),
-                    is_discount=bool(r["is_discount"]),
-                )
+                if str(r["parser_used"]).startswith("hybrid:"):
+                    # Built-in rules know less than the AI did, so only user rules may change these items
+                    custom = match_custom_rule(r["raw_name"], rules)
+                    if custom is None:
+                        continue
+                    new_cat, new_grp = custom
+                else:
+                    new_cat, new_grp = categorize_item(
+                        r["raw_name"],
+                        custom_rules=rules,
+                        is_deposit=bool(r["is_deposit"]),
+                        is_discount=bool(r["is_discount"]),
+                    )
                 if new_cat != r["category"] or new_grp != r["product_group"]:
                     conn.execute(
                         "UPDATE receipt_items SET category = ?, product_group = ? WHERE id = ?",

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+import threading
+from datetime import date, datetime, timezone
 from typing import Any
 
 import httpx
@@ -16,6 +17,8 @@ from app.database import Database
 
 logger = logging.getLogger(__name__)
 
+_publish_lock = threading.Lock()
+
 LAST_PUBLISH_STATUS: dict[str, Any] = {
     "mode": "pending",
     "published": 0,
@@ -23,6 +26,23 @@ LAST_PUBLISH_STATUS: dict[str, Any] = {
     "errors": [],
     "updated_at": None,
 }
+
+
+def build_sensor_analytics(db: Database, currency: str = "EUR") -> dict[str, Any]:
+    """Full analytics, but with averages over the last 12 calendar months.
+
+    Averaging since the very first receipt lets a sparse early period (a few old receipts) drag the
+    averages far below the actual spending.
+    """
+    analytics = build_dashboard_analytics(db, currency=currency)
+    today = date.today()
+    start = date(today.year - 1, today.month + 1, 1) if today.month < 12 else date(today.year, 1, 1)
+    recent = build_dashboard_analytics(db, currency=currency, start_date=start.isoformat())
+    if recent["kpis"]["receipt_count"]:
+        for key in ("weekly_average", "monthly_average", "yearly_average", "yearly_is_projected"):
+            analytics["kpis"][key] = recent["kpis"][key]
+        analytics["date_range"] = recent["date_range"]
+    return analytics
 
 
 def build_sensor_payloads(analytics: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -290,9 +310,15 @@ def _publish_via_rest_api(
 
 
 def publish_ha_sensors(db: Database, config: AppConfig) -> dict[str, Any]:
+    """Publish sensor states, one publish at a time (all share one MQTT client id)."""
+    with _publish_lock:
+        return _publish_ha_sensors(db, config)
+
+
+def _publish_ha_sensors(db: Database, config: AppConfig) -> dict[str, Any]:
     """Publish sensor states to Home Assistant via MQTT Auto-Discovery (if available) or Core REST API."""
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    analytics = build_dashboard_analytics(db, currency=config.currency)
+    analytics = build_sensor_analytics(db, currency=config.currency)
     payloads = build_sensor_payloads(analytics)
 
     if not config.ha_sensors_enabled:

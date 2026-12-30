@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.11
+
+- **Fix: KI-Kategorien gingen beim Anwenden von Regeln verloren**: Das Speichern einer Regel setzte alle KI-kategorisierten Artikel auf die eingebauten Regeln zurück. Jetzt ändern dort nur eigene Regeln etwas.
+- **Fix: Manuelle Kategorien überleben „Neu auslesen“**, und das Bon-Datum bleibt erhalten, wenn im PDF keines steht.
+- **Fix: Regex-Regeln gelten auch bei aktivierter KI**, und „Sonstiges“ von der KI ersetzt keine lokal erkannte Kategorie mehr.
+- **Sensoren: Durchschnitte über die letzten 12 Kalendermonate** statt seit dem ersten Bon.
+- **Schneller: Speichern in der Oberfläche** wartet nicht mehr auf die Sensor-Veröffentlichung.
+- **Fix: Schwer lesbare Scans mit KI**: Die aus mehreren Lesungen ermittelten Preise und der Prüfhinweis werden nicht mehr von der KI überschrieben.
+- **Unlesbare Uploads werden gemeldet** statt als leerer 0-€-Bon gespeichert.
+
 ## 1.0.10
 
 - **Fix: Handy-Scans liefen in den Timeout** (`pdftoppm … timed out after 45 seconds`): Seiten werden jetzt auf eine feste Pixelgröße statt mit festen 250 dpi gerendert.

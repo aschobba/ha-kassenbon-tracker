@@ -177,6 +177,29 @@ def normalize_fallback_group(raw_name: str) -> str:
     return short.title() if short.isupper() else short
 
 
+def match_custom_rule(raw_name: str, custom_rules: Iterable[CustomRule]) -> tuple[str, str] | None:
+    """Return (category, product_group) of the best matching user rule, or None."""
+    text = raw_name.strip()
+    lower = text.lower()
+    for rule in sorted(custom_rules, key=lambda r: (-r.priority, r.id)):
+        pat = rule.pattern.strip()
+        if not pat:
+            continue
+        if rule.match_type == "exact":
+            matched = lower == pat.lower()
+        elif rule.match_type == "regex":
+            try:
+                matched = bool(re.search(pat, text, re.IGNORECASE))
+            except re.error:
+                matched = False
+        else:  # contains
+            matched = pat.lower() in lower
+        if matched:
+            group = rule.product_group.strip() if rule.product_group else normalize_fallback_group(text)
+            return rule.category, group
+    return None
+
+
 def categorize_item(
     raw_name: str,
     custom_rules: Iterable[CustomRule] = (),
@@ -188,28 +211,11 @@ def categorize_item(
     Custom user rules always take precedence over built-in rules.
     """
     text = raw_name.strip()
-    lower = text.lower()
 
     # 1. Check user-defined custom rules ordered by priority descending
-    sorted_rules = sorted(custom_rules, key=lambda r: (-r.priority, r.id))
-    for rule in sorted_rules:
-        pat = rule.pattern.strip()
-        if not pat:
-            continue
-        matched = False
-        if rule.match_type == "exact":
-            matched = lower == pat.lower()
-        elif rule.match_type == "regex":
-            try:
-                matched = bool(re.search(pat, text, re.IGNORECASE))
-            except re.error:
-                matched = False
-        else:  # contains
-            matched = pat.lower() in lower
-
-        if matched:
-            group = rule.product_group.strip() if rule.product_group else normalize_fallback_group(text)
-            return rule.category, group
+    custom = match_custom_rule(text, custom_rules)
+    if custom:
+        return custom
 
     # 2. Explicit flags from parser
     if is_deposit:

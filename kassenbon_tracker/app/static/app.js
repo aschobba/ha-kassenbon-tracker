@@ -928,6 +928,8 @@ async function uploadFiles(fileList) {
   try {
     const res = await apiFetch("api/upload", { method: "POST", body: fd });
     showToast(`Importiert: ${res.imported} neu, ${res.duplicates} Duplikat(e), ${res.errors} Fehler`);
+    const failed = (res.results || []).find((r) => r.status === "error");
+    if (failed) showToast(`${failed.filename}: ${failed.error}`, 6000);
     await refreshAll();
   } catch (err) {
     showToast(`Upload-Fehler: ${err.message}`, 5000);

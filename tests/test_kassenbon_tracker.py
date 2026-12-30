@@ -549,3 +549,86 @@ def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkey
         bf = client.post("/api/archive/backfill").json()
         assert bf["copied"] == 1
         assert bf["skipped"] == 2
+
+
+# --- 1.0.11 ---
+
+
+def _receipt(items, parser_used="hybrid:openai", receipt_date="2026-12-01", total=None):
+    from app.parser import ParsedItem, ParsedReceipt
+
+    parsed = [ParsedItem(raw_name=n, product_group=g, category=c, unit_price=p, total_price=p) for n, g, c, p in items]
+    return ParsedReceipt(
+        merchant="REWE",
+        receipt_date=receipt_date,
+        total_amount=total if total is not None else sum(i.total_price for i in parsed),
+        items=parsed,
+        raw_text="x",
+        parser_used=parser_used,
+    )
+
+
+def test_saving_a_rule_keeps_ai_categories(tmp_path: Path):
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    rid = db.save_receipt(
+        _receipt([("XYZ KNUSPER", "Kekse", "Süßwaren & Snacks", 1.0), ("ABC DING", "Ding", "Sonstiges", 2.0)]),
+        "h", "upload", "a.pdf",
+    )
+    db.add_rule(pattern="abc", category="Tierbedarf", product_group="Futter")
+    assert db.reapply_all_rules() == 1
+    assert [i["category"] for i in db.get_receipt(rid)["items"]] == ["Süßwaren & Snacks", "Tierbedarf"]
+
+
+def test_reparse_keeps_manual_categories(tmp_path: Path):
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    rows = [("DING", "Ding", "Sonstiges", 1.0), ("DING", "Ding", "Sonstiges", 2.0), ("WEG", "Weg", "Sonstiges", 3.0)]
+    rid = db.save_receipt(_receipt(rows), "h", "upload", "a.pdf")
+    items = db.get_receipt(rid)["items"]
+    db.update_item(items[1]["id"], category="Tierbedarf", product_group="Futter")
+    db.update_item(items[2]["id"], category="Alkohol")
+    db.replace_receipt_parse(rid, _receipt(rows[:2]))
+    rec = db.get_receipt(rid)
+    assert [(i["category"], i["manual_override"]) for i in rec["items"]] == [("Sonstiges", 0), ("Tierbedarf", 1)]
+    assert any("1 manuelle" in w for w in rec["warnings"])
+
+
+def test_ai_respects_regex_rules_and_local_categories():
+    from app.ai_enhancer import _merge_ai_categories
+    from app.categorizer import CustomRule
+
+    local = _receipt([("MILCH", "Milch", "Milchprodukte & Eier", 1.0), ("ABC1", "A", "Tierbedarf", 1.0)]).items
+    ai = _receipt([("MILCH", "Milch", "Sonstiges", 1.0), ("ABC1", "B", "Alkohol", 1.0)]).items
+    merged = _merge_ai_categories(local, ai, [CustomRule(1, r"^abc\d", "regex", "Tierbedarf", "A")])
+    assert [i.category for i in merged] == ["Milchprodukte & Eier", "Tierbedarf"]
+
+
+def test_sensor_averages_ignore_old_sparse_period(tmp_path: Path):
+    from datetime import date, timedelta
+
+    from app.database import Database
+    from app.ha_sensors import build_sensor_analytics
+
+    db = Database(tmp_path / "t.db")
+    today = date.today()
+    row = [("DING", "Ding", "Sonstiges", 1.0)]
+    db.save_receipt(_receipt(row, receipt_date=(today - timedelta(days=700)).isoformat(), total=10), "a", "upload", "a")
+    db.save_receipt(_receipt(row, receipt_date=today.isoformat(), total=300), "b", "upload", "b")
+    a = build_sensor_analytics(db)
+    assert a["kpis"]["monthly_average"] == 300
+    assert a["kpis"]["total_spend"] == 310
+
+
+def test_unreadable_upload_is_reported_not_stored(tmp_path: Path, monkeypatch):
+    from app import parser
+    from app.config import AppConfig
+    from app.database import Database
+    from app.ingestion import ingest_pdf_bytes
+
+    monkeypatch.setattr(parser, "_iter_ocr_texts", lambda _b: iter(()))
+    db = Database(tmp_path / "t.db")
+    res = ingest_pdf_bytes(db, AppConfig(data_dir=tmp_path), build_minimal_pdf([""]), "scan.pdf", "upload")
+    assert res.status == "error" and db.list_receipts() == []

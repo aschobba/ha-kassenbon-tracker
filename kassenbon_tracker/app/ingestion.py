@@ -146,6 +146,14 @@ def ingest_pdf_bytes(
             currency=config.currency,
             fallback_date=fallback_date,
         )
+        if source == "upload" and not parsed.raw_text.strip():
+            # Storing it would create an empty 0 € receipt and block a second attempt as a duplicate
+            return IngestResult(
+                receipt_id=None,
+                status="error",
+                filename=filename,
+                error="Kein Text erkannt (Scan unlesbar oder OCR abgebrochen).",
+            )
         parsed = enhance_with_ai(config=config, local_result=parsed, custom_rules=custom_rules)
 
         # Persist original PDF in data_dir/pdfs for later viewing or re-parsing

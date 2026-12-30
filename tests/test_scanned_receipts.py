@@ -126,3 +126,21 @@ def test_large_phone_scan_is_read(curve):
     r = parser.parse_pdf_receipt(buf.getvalue())
     assert r.parser_used == "local+ocr"
     assert_receipt(r)
+
+
+def test_ai_keeps_combined_scan_prices_and_hint(monkeypatch):
+    from app import ai_enhancer
+    from app.config import AppConfig
+
+    local = parser._combine_readings(
+        [
+            reading("SEIFE 2,55 € 1", "GURKEN 1,11 € 1", "ZU ZAHLEN €9, 00"),
+            reading("SEIFE 2,50 € 1", "TOASTBROT 5,39 € 1", "ZU ZAHLEN €9, 00"),
+            reading("SEIFE 2,50 € 1", "GURKEN 1,11 € 1", "TOASTBROT 5,39 € 1", "ZU ZAHLEN 9,08 €"),
+        ]
+    )
+    answer = {"total_amount": 9.0, "items": [{"raw_name": "SEIFE", "category": "Drogerie & Hygiene", "total_price": 2.55}]}
+    monkeypatch.setattr(ai_enhancer, "_call_openai", lambda *_: answer)
+    r = ai_enhancer.enhance_with_ai(AppConfig(ai_provider="openai", ai_api_key="x", ai_mode="always"), local)
+    assert [i.total_price for i in r.items] == [2.5, 1.11, 5.39]
+    assert r.warnings == local.warnings and r.confidence == local.confidence

@@ -10,7 +10,7 @@ from typing import Iterable
 
 import httpx
 
-from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item
+from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item, match_custom_rule
 from app.config import DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, AppConfig
 from app.parser import ParsedItem, ParsedReceipt, detect_total, normalize_merchant
 
@@ -175,16 +175,7 @@ def _name_key(name: str) -> str:
 
 
 def _has_custom_rule_match(raw_name: str, custom_rules: list[CustomRule]) -> bool:
-    lowered = raw_name.lower()
-    for rule in custom_rules:
-        pat = rule.pattern.strip().lower()
-        if not pat:
-            continue
-        if (rule.match_type == "exact" and lowered == pat) or (
-            rule.match_type == "contains" and pat in lowered
-        ):
-            return True
-    return False
+    return match_custom_rule(raw_name, custom_rules) is not None
 
 
 def _merge_ai_categories(
@@ -202,6 +193,8 @@ def _merge_ai_categories(
             and not item.is_deposit
             and not item.is_discount
             and not _has_custom_rule_match(item.raw_name, custom_rules)
+            # "Sonstiges" from the AI must not replace a category the local rules did recognize
+            and not (match.category == "Sonstiges" and item.category != "Sonstiges")
         ):
             item = replace(item, category=match.category, product_group=match.product_group)
         merged.append(item)
@@ -292,11 +285,14 @@ def enhance_with_ai(
 
     # Language models miscalculate line totals (e.g. "3 Stk x 3,69" next to 11,07). If the locally read
     # prices add up to the stated total, they are right, so only the AI's categories are used.
-    stated_total = detect_total(local_result.raw_text)
+    # Scans: the parser already cleaned up and combined several readings, the raw text is only one of them.
+    stated_total = local_result.total_amount if local_result.total_detected else detect_total(local_result.raw_text)
+    warnings: list[str] = []
     local_sum = round(sum(i.total_price for i in local_result.items), 2)
     if local_result.items and stated_total is not None and abs(local_sum - stated_total) <= 0.05:
         ai_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
         total_amount = stated_total
+        warnings = list(local_result.warnings)
 
     items_sum = round(sum(i.total_price for i in ai_items), 2)
     if total_amount <= 0:
@@ -304,6 +300,8 @@ def enhance_with_ai(
 
     diff = abs(items_sum - total_amount)
     confidence = 0.96 if diff <= 0.05 else (0.88 if total_amount and diff / total_amount <= 0.08 else 0.78)
+    if warnings:
+        confidence = min(confidence, local_result.confidence)  # e.g. prices combined from a poor scan
 
     return ParsedReceipt(
         merchant=merchant,
@@ -315,5 +313,6 @@ def enhance_with_ai(
         raw_text=local_result.raw_text,
         parser_used=f"hybrid:{config.ai_provider}",
         confidence=confidence,
-        warnings=[],
+        warnings=warnings,
+        total_detected=local_result.total_detected,
     )

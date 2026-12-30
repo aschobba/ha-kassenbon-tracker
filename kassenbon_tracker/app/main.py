@@ -7,6 +7,7 @@ import io
 import logging
 import threading
 from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from app.categorizer import DEFAULT_CATEGORIES
 from app.config import AppConfig, load_config
 from app.database import Database
 from app.demo import seed_demo_receipts
-from app.ha_sensors import LAST_PUBLISH_STATUS, build_sensor_payloads, publish_ha_sensors
+from app.ha_sensors import LAST_PUBLISH_STATUS, build_sensor_analytics, build_sensor_payloads, publish_ha_sensors
 from app.ingestion import backfill_archive_folder, ingest_pdf_bytes, run_full_sync
 from app.parser import parse_pdf_receipt
 
@@ -93,6 +94,21 @@ def _sensor_heartbeat_job() -> None:
         publish_ha_sensors(db=db, config=config)
     except Exception as exc:
         logger.debug("Periodic HA sensor publish failed: %s", exc)
+
+
+def _publish_soon() -> None:
+    """Publish sensors in the background, once per burst of edits, so that saving stays fast."""
+    if not scheduler.running:
+        publish_ha_sensors(db=db, config=config)
+        return
+    scheduler.add_job(
+        _sensor_heartbeat_job,
+        trigger="date",
+        run_date=datetime.now(scheduler.timezone) + timedelta(seconds=3),
+        id="sensor_publish_soon",
+        replace_existing=True,
+        misfire_grace_time=60,
+    )
 
 
 def _scheduled_sync_job() -> None:
@@ -215,7 +231,7 @@ def update_preferences(payload: UiPreferencesPayload) -> dict[str, Any]:
 def get_status() -> dict[str, Any]:
     job = scheduler.get_job("auto_sync")
     next_run = job.next_run_time.isoformat() if (job and job.next_run_time) else None
-    analytics = build_dashboard_analytics(db=db, currency=config.currency)
+    analytics = build_sensor_analytics(db=db, currency=config.currency)
     sensors_preview = [
         {"entity_id": eid, "state": payload["state"], "attributes": payload["attributes"]}
         for eid, payload in build_sensor_payloads(analytics)
@@ -306,7 +322,7 @@ def update_receipt(receipt_id: int, payload: ReceiptUpdatePayload) -> dict[str, 
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Kassenbon nicht gefunden.")
-    publish_ha_sensors(db=db, config=config)
+    _publish_soon()
     return db.get_receipt(receipt_id) or {}
 
 
@@ -326,10 +342,13 @@ def reparse_receipt(receipt_id: int) -> dict[str, Any]:
         custom_rules=custom_rules,
         ocr_enabled=config.ocr_enabled,
         currency=config.currency,
+        fallback_date=date.fromisoformat(rec["receipt_date"][:10]),
     )
+    if not parsed.raw_text.strip():
+        raise HTTPException(status_code=422, detail="Kein Text im PDF erkannt, der Bon bleibt unverändert.")
     parsed = enhance_with_ai(config=config, local_result=parsed, custom_rules=custom_rules)
     db.replace_receipt_parse(receipt_id, parsed)
-    publish_ha_sensors(db=db, config=config)
+    _publish_soon()
     return db.get_receipt(receipt_id) or {}
 
 
@@ -343,7 +362,7 @@ def delete_receipt(receipt_id: int) -> dict[str, Any]:
             Path(pdf_path).unlink(missing_ok=True)
         except OSError:
             pass
-    publish_ha_sensors(db=db, config=config)
+    _publish_soon()
     return {"deleted": True, "id": receipt_id}
 
 
@@ -378,7 +397,7 @@ def update_item(item_id: int, payload: ItemUpdatePayload) -> dict[str, Any]:
             if payload.apply_to_existing:
                 reapplied = db.reapply_all_rules(include_manual_overrides=False)
 
-    publish_ha_sensors(db=db, config=config)
+    _publish_soon()
     return {"item": updated, "rule_id": rule_id, "reapplied_count": reapplied}
 
 
@@ -410,7 +429,7 @@ def create_rule(payload: RuleCreatePayload) -> dict[str, Any]:
     )
     reapplied = db.reapply_all_rules(include_manual_overrides=False) if payload.apply_to_existing else 0
     if reapplied:
-        publish_ha_sensors(db=db, config=config)
+        _publish_soon()
     return {"id": rule_id, "reapplied_count": reapplied}
 
 
@@ -424,7 +443,7 @@ def delete_rule(rule_id: int) -> dict[str, Any]:
 @app.post("/api/rules/reapply")
 def reapply_rules(include_manual_overrides: bool = Query(False)) -> dict[str, Any]:
     updated = db.reapply_all_rules(include_manual_overrides=include_manual_overrides)
-    publish_ha_sensors(db=db, config=config)
+    _publish_soon()
     return {"updated_count": updated}
 
 
@@ -459,7 +478,7 @@ async def upload_pdfs(files: list[UploadFile] = File(...)) -> dict[str, Any]:
             errors += 1
 
     if imported > 0:
-        publish_ha_sensors(db=db, config=config)
+        _publish_soon()
 
     return {
         "imported": imported,
