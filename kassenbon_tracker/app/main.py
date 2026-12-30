@@ -45,6 +45,7 @@ import_backup(config.data_dir)
 db = Database(config.db_path)
 scheduler = BackgroundScheduler()
 sync_lock = threading.Lock()
+upload_lock = threading.Lock()
 
 
 def _configure_scheduler() -> None:
@@ -456,24 +457,26 @@ def reapply_rules(include_manual_overrides: bool = Query(False)) -> dict[str, An
 
 
 @app.post("/api/upload")
-async def upload_pdfs(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+def upload_pdfs(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    # Not "async": OCR and AI can take a minute and would block every other request in the event loop
     results = []
     imported = 0
     duplicates = 0
     errors = 0
 
     for up in files:
-        content = await up.read()
+        content = up.file.read()
         if not content:
             continue
-        res = ingest_pdf_bytes(
-            db=db,
-            config=config,
-            pdf_bytes=content,
-            filename=up.filename or "upload.pdf",
-            source="upload",
-            source_ref="Web-Upload",
-        )
+        with upload_lock:  # one receipt at a time: OCR is CPU-heavy, and duplicates must be noticed
+            res = ingest_pdf_bytes(
+                db=db,
+                config=config,
+                pdf_bytes=content,
+                filename=up.filename or "upload.pdf",
+                source="upload",
+                source_ref="Web-Upload",
+            )
         results.append(res.__dict__)
         if res.status == "imported":
             imported += 1

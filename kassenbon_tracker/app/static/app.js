@@ -954,7 +954,7 @@ async function uploadFiles(fileList) {
   if (!fileList || !fileList.length) return;
   const fd = new FormData();
   for (const f of fileList) fd.append("files", f);
-  showToast(`Lese ${fileList.length} PDF(s) aus…`);
+  showToast(`Lese ${fileList.length} PDF(s) aus… Scans können eine Minute oder länger dauern.`, 600000);
   try {
     const res = await apiFetch("api/upload", { method: "POST", body: fd });
     showToast(`Importiert: ${res.imported} neu, ${res.duplicates} Duplikat(e), ${res.errors} Fehler`);

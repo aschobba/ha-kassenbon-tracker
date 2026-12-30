@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.16
+
+- **Fix: App während eines Uploads nicht erreichbar**: Das Auslesen von Scans blockierte alle anderen Anfragen. Es läuft jetzt im Hintergrund, und der Hinweis bleibt bis zum Ergebnis stehen.
+
 ## 1.0.15
 
 - **Gleicher Artikel, gleiche Kategorie**: Neue Bons übernehmen die bisherige Einordnung desselben Artikelnamens, statt dass die KI jedes Mal neu entscheidet. Manuelle Korrekturen haben dabei Vorrang.

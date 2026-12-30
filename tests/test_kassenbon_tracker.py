@@ -680,3 +680,30 @@ def test_same_item_is_filed_like_before(tmp_path: Path):
     db.add_rule(pattern="monte", category="Tierbedarf")
     ruled = _receipt([("MONTE", "Y", "Tierbedarf", 1.0)])
     assert db.apply_known_categories(ruled).items[0].category == "Tierbedarf"
+
+
+def test_app_stays_reachable_during_upload(tmp_path: Path, monkeypatch):
+    import asyncio
+    import time
+
+    import httpx
+
+    from app import main
+    from app.ingestion import IngestResult
+
+    def slow_ingest(**kwargs):
+        time.sleep(1.0)  # OCR and AI take this long and longer
+        return IngestResult(None, "error", kwargs["filename"], error="x")
+
+    monkeypatch.setattr(main, "ingest_pdf_bytes", slow_ingest)
+
+    async def run():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            upload = asyncio.create_task(client.post("/api/upload", files={"files": ("a.pdf", b"%PDF")}))
+            await asyncio.sleep(0.2)
+            assert (await client.get("/api/health")).status_code == 200
+            assert not upload.done()  # answered while the upload was still running
+            assert (await upload).json()["errors"] == 1
+
+    asyncio.run(run())
