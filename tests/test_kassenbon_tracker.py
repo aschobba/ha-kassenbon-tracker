@@ -647,3 +647,36 @@ def test_unit_price_follows_manual_edits(tmp_path: Path):
     with db.connect() as conn:
         conn.execute("UPDATE receipt_items SET quantity = 0.335, unit_price = 2.99, total_price = 1.0")
     assert db.update_item(item_id, category="Alkohol", quantity=0.335, total_price=1.0)["unit_price"] == 2.99
+
+
+def test_misleading_names_have_fixed_categories():
+    from app.categorizer import match_strong_rule
+
+    for name in ("GR. DESSERT VAN", "GR. DESSERT DOUB", "GR. DESSERT STRA", "GD CHOCOLATE", "EHRM. GRAND DESSERT"):
+        assert match_strong_rule(name) == ("Milchprodukte & Eier", "Milchdessert"), name
+    assert match_strong_rule("MINI ZIMTOS") == ("Grundnahrungsmittel & Konserven", "Müsli & Cerealien")
+    assert match_strong_rule("RUSSISCH BROT") == ("Süßwaren & Snacks", "Süßigkeiten & Kekse")
+    for name in ("DESSERTSOSSE", "GR. BOHNEN", "ROGGENBROT", "MONTE+SCHOKOLIN"):
+        assert match_strong_rule(name) is None, name
+
+
+def test_same_item_is_filed_like_before(tmp_path: Path):
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    milk, sweets = "Milchprodukte & Eier", "Süßwaren & Snacks"
+    for n, cat in enumerate((milk, milk, sweets, "Sonstiges")):
+        db.save_receipt(_receipt([("*MONTE", "Dessert", cat, 1.0)]), f"h{n}", "upload", "a.pdf")
+    new = _receipt([("MONTE", "Snack", sweets, 1.0), ("NEU", "Neu", sweets, 1.0)])
+    assert [i.category for i in db.apply_known_categories(new).items] == [milk, sweets]
+
+    # One manual correction outweighs any number of AI decisions, also when rules are re-applied
+    db.update_item(db.get_receipt(1)["items"][0]["id"], category="Alkohol", product_group="X")
+    assert db.apply_known_categories(new).items[0].category == "Alkohol"
+    assert db.reapply_all_rules() == 3
+    assert {db.get_receipt(i)["items"][0]["category"] for i in (1, 2, 3, 4)} == {"Alkohol"}
+
+    # Own rules take precedence
+    db.add_rule(pattern="monte", category="Tierbedarf")
+    ruled = _receipt([("MONTE", "Y", "Tierbedarf", 1.0)])
+    assert db.apply_known_categories(ruled).items[0].category == "Tierbedarf"

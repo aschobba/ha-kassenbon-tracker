@@ -155,6 +155,7 @@ def ingest_pdf_bytes(
                 error="Kein Text erkannt (Scan unlesbar oder OCR abgebrochen).",
             )
         parsed = enhance_with_ai(config=config, local_result=parsed, custom_rules=custom_rules)
+        parsed = db.apply_known_categories(parsed)
 
         # Persist original PDF in data_dir/pdfs for later viewing or re-parsing
         config.pdf_dir.mkdir(parents=True, exist_ok=True)

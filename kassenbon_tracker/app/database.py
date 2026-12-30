@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.categorizer import CustomRule
+from app.categorizer import CustomRule, categorize_item, match_custom_rule, match_strong_rule
 from app.parser import ParsedItem, ParsedReceipt, normalize_merchant
 
 
@@ -525,9 +528,58 @@ class Database:
             cur = conn.execute("DELETE FROM custom_rules WHERE id = ?", (rule_id,))
             return cur.rowcount > 0
 
-    def reapply_all_rules(self, include_manual_overrides: bool = False) -> int:
-        from app.categorizer import categorize_item, match_custom_rule
+    @staticmethod
+    def _memory_key(raw_name: str) -> str:
+        return re.sub(r"\s+", " ", raw_name).strip(" *").lower()
 
+    def _known_categories(
+        self, conn: sqlite3.Connection, manual_only: bool = False, exclude_receipt: int | None = None
+    ) -> dict[str, tuple[str, str]]:
+        """How each item name was filed so far: the latest manual choice, otherwise the most frequent one."""
+        rows = conn.execute(
+            "SELECT raw_name, category, product_group, manual_override FROM receipt_items "
+            "WHERE is_deposit = 0 AND is_discount = 0 AND receipt_id IS NOT ? ORDER BY id",
+            (exclude_receipt,),
+        ).fetchall()
+        manual: dict[str, tuple[str, str]] = {}
+        seen: dict[str, Counter[tuple[str, str]]] = {}
+        for row in rows:
+            key, value = self._memory_key(row["raw_name"]), (row["category"], row["product_group"])
+            if row["manual_override"]:
+                manual[key] = value
+            elif row["category"] != "Sonstiges":
+                seen.setdefault(key, Counter())[value] += 1
+        if manual_only:
+            return manual
+        known: dict[str, tuple[str, str]] = {}
+        for key, counts in seen.items():
+            categories: Counter[str] = Counter()
+            for (category, _group), count in counts.items():
+                categories[category] += count
+            best = categories.most_common(1)[0][0]
+            known[key] = max((v for v in counts if v[0] == best), key=lambda v: counts[v])
+        return {**known, **manual}
+
+    def apply_known_categories(self, parsed: ParsedReceipt, exclude_receipt: int | None = None) -> ParsedReceipt:
+        """File items like before, because the AI decides differently from receipt to receipt.
+
+        Own rules and unambiguous names take precedence. Without AI only manual choices are remembered.
+        """
+        rules = self.list_rules()
+        with self.connect() as conn:
+            known = self._known_categories(
+                conn, manual_only=not parsed.parser_used.startswith("hybrid:"), exclude_receipt=exclude_receipt
+            )
+        items = []
+        for item in parsed.items:
+            match = known.get(self._memory_key(item.raw_name))
+            fixed = item.is_deposit or item.is_discount or match_custom_rule(item.raw_name, rules)
+            if match and not fixed and not match_strong_rule(item.raw_name):
+                item = replace(item, category=match[0], product_group=match[1])
+            items.append(item)
+        return replace(parsed, items=items)
+
+    def reapply_all_rules(self, include_manual_overrides: bool = False) -> int:
         rules = self.list_rules()
         updated = 0
         with self.connect() as conn:
@@ -537,20 +589,18 @@ class Database:
                 "r.parser_used FROM receipt_items ri JOIN receipts r ON r.id = ri.receipt_id "
                 f"{where}"
             ).fetchall()
+            manual = self._known_categories(conn, manual_only=True)
             for r in rows:
-                if str(r["parser_used"]).startswith("hybrid:"):
-                    # Built-in rules know less than the AI did, so only user rules may change these items
-                    custom = match_custom_rule(r["raw_name"], rules)
-                    if custom is None:
-                        continue
-                    new_cat, new_grp = custom
-                else:
-                    new_cat, new_grp = categorize_item(
-                        r["raw_name"],
-                        custom_rules=rules,
-                        is_deposit=bool(r["is_deposit"]),
-                        is_discount=bool(r["is_discount"]),
+                found = match_custom_rule(r["raw_name"], rules)
+                if found is None and not (r["is_deposit"] or r["is_discount"]):
+                    found = match_strong_rule(r["raw_name"]) or manual.get(self._memory_key(r["raw_name"]))
+                if found is None:
+                    if str(r["parser_used"]).startswith("hybrid:"):
+                        continue  # the general built-in rules know less than the AI did
+                    found = categorize_item(
+                        r["raw_name"], is_deposit=bool(r["is_deposit"]), is_discount=bool(r["is_discount"])
                     )
+                new_cat, new_grp = found
                 if new_cat != r["category"] or new_grp != r["product_group"]:
                     conn.execute(
                         "UPDATE receipt_items SET category = ?, product_group = ? WHERE id = ?",

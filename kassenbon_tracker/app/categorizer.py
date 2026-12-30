@@ -48,12 +48,24 @@ class CustomRule:
     priority: int = 100
 
 
-# Unambiguous drugstore brands and abbreviations. They also win over the AI, which guesses wrongly here
+# Unambiguous brands, abbreviations and misleading names ("Russisch Brot" is a biscuit). They also win over the AI, which guesses wrongly here
 # ("ALOUETTE KÜTU" = Küchentücher was filed as cheese). U/Ü/V variants are common OCR misreads.
 STRONG_RULES: list[tuple[str, str, str]] = [
     (r"\bk[üu]t[üu]\b|\bk[üu]chent[üu]ch\w*|\balo[uv]ette\b", "Hygiene & Papierwaren", "Drogerie & Hygiene"),
     (r"\bmeridol\b|\bzahn(?:pflege|creme|pasta|b[üu]rsten?|seide)\b", "Zahnpflege", "Drogerie & Hygiene"),
     (r"\bdomol\b|\bdenkmit\b", "Haushalt & Reinigung", "Haushalt & Reinigung"),
+    # Ehrmann Grand Dessert: "GR. DESSERT VAN", "GD CHOCOLATE"
+    (
+        r"\bgr(?:and)?\b\.?\s*dessert\b|\bgd\s+(?:cho|scho|van|doub|dou|stra|erdb|car|kar|nuss|nut|caf|haz|has)\w*",
+        "Milchdessert",
+        "Milchprodukte & Eier",
+    ),
+    (
+        r"\bzimtos\b|\bcini[\s-]*minis\b|\bcorn\s?flakes\b|\bfrosties\b|\bsmacks\b|\bchoco\s*krispies\b",
+        "Müsli & Cerealien",
+        "Grundnahrungsmittel & Konserven",
+    ),
+    (r"\brussisch(?:es)?\s*brot\b", "Süßigkeiten & Kekse", "Süßwaren & Snacks"),
 ]
 
 # Built-in German supermarket rules: (keyword_regex, product_group, category)

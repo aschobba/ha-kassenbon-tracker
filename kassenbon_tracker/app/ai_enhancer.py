@@ -135,7 +135,7 @@ def _call_openai(config: AppConfig, receipt_text: str) -> dict:
     url = f"{base_url}/chat/completions"
     payload = {
         "model": model,
-        "temperature": 0.1,
+        "temperature": 0,
         "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},

@@ -350,6 +350,7 @@ def reparse_receipt(receipt_id: int) -> dict[str, Any]:
     if not parsed.raw_text.strip():
         raise HTTPException(status_code=422, detail="Kein Text im PDF erkannt, der Bon bleibt unverändert.")
     parsed = enhance_with_ai(config=config, local_result=parsed, custom_rules=custom_rules)
+    parsed = db.apply_known_categories(parsed, exclude_receipt=receipt_id)
     db.replace_receipt_parse(receipt_id, parsed)
     _publish_soon()
     return db.get_receipt(receipt_id) or {}

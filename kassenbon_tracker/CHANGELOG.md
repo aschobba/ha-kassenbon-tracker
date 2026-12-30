@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.15
+
+- **Gleicher Artikel, gleiche Kategorie**: Neue Bons übernehmen die bisherige Einordnung desselben Artikelnamens, statt dass die KI jedes Mal neu entscheidet. Manuelle Korrekturen haben dabei Vorrang.
+- **Feste Zuordnungen**: Ehrmann Grand Dessert (`GR. DESSERT …`, `GD CHOCOLATE`) → Milchprodukte, Zimtos & Co. → Müsli & Cerealien, Russisch Brot → Kekse.
+- **„Alle neu kategorisieren“** berichtigt damit auch bereits eingelesene Bons.
+
 ## 1.0.14
 
 - **Einzelpreis als eigene, bearbeitbare Spalte im Bon**: Ein geänderter Einzelpreis passt den Gesamtpreis an; eine geänderte Menge oder ein geänderter Gesamtpreis passt den Einzelpreis an. Bei gewogener Ware steht die Einheit darunter (`pro kg`).
