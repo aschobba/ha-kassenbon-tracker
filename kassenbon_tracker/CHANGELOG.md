@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.12
+
+- **Fix: Küchentücher als Käse**: Eindeutige Drogerie-Marken und Abkürzungen (`KÜTU`, Alouette, Meridol, Domol, Denkmit) werden fest zugeordnet und nicht mehr von der KI überschrieben.
+- **Weniger „Sonstiges“**: Verkürzte Kategorienamen der KI („Drogerie“) und passende Produktgruppen („Zahnpflege“) werden erkannt, und leicht verlesene Artikelnamen werden der KI-Antwort zugeordnet.
+- **Fix: Menge bei Rossmann-Scans**: `_ 2X 4068… NAME 3,35` wird trotz Schmutzzeichen als 2 × 3,35 € gelesen.
+
 ## 1.0.11
 
 - **Fix: KI-Kategorien gingen beim Anwenden von Regeln verloren**: Das Speichern einer Regel setzte alle KI-kategorisierten Artikel auf die eingebauten Regeln zurück. Jetzt ändern dort nur eigene Regeln etwas.

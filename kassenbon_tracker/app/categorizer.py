@@ -48,6 +48,14 @@ class CustomRule:
     priority: int = 100
 
 
+# Unambiguous drugstore brands and abbreviations. They also win over the AI, which guesses wrongly here
+# ("ALOUETTE KÜTU" = Küchentücher was filed as cheese). U/Ü/V variants are common OCR misreads.
+STRONG_RULES: list[tuple[str, str, str]] = [
+    (r"\bk[üu]t[üu]\b|\bk[üu]chent[üu]ch\w*|\balo[uv]ette\b", "Hygiene & Papierwaren", "Drogerie & Hygiene"),
+    (r"\bmeridol\b|\bzahn(?:pflege|creme|pasta|b[üu]rsten?|seide)\b", "Zahnpflege", "Drogerie & Hygiene"),
+    (r"\bdomol\b|\bdenkmit\b", "Haushalt & Reinigung", "Haushalt & Reinigung"),
+]
+
 # Built-in German supermarket rules: (keyword_regex, product_group, category)
 # Ordered from most specific to more general.
 BUILTIN_RULES: list[tuple[str, str, str]] = [
@@ -177,6 +185,14 @@ def normalize_fallback_group(raw_name: str) -> str:
     return short.title() if short.isupper() else short
 
 
+def match_strong_rule(raw_name: str) -> tuple[str, str] | None:
+    """Return (category, product_group) for unambiguous brands and abbreviations, or None."""
+    for pattern, product_group, category in STRONG_RULES:
+        if re.search(pattern, raw_name, re.IGNORECASE):
+            return category, product_group
+    return None
+
+
 def match_custom_rule(raw_name: str, custom_rules: Iterable[CustomRule]) -> tuple[str, str] | None:
     """Return (category, product_group) of the best matching user rule, or None."""
     text = raw_name.strip()
@@ -224,6 +240,9 @@ def categorize_item(
         return "Rabatte & Coupons", "Rabatt / Coupon"
 
     # 3. Built-in German supermarket rules
+    strong = match_strong_rule(text)
+    if strong:
+        return strong
     for pattern, product_group, category in BUILTIN_RULES:
         if re.search(pattern, text, re.IGNORECASE):
             return category, product_group

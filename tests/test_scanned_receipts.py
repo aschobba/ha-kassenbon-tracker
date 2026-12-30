@@ -144,3 +144,38 @@ def test_ai_keeps_combined_scan_prices_and_hint(monkeypatch):
     r = ai_enhancer.enhance_with_ai(AppConfig(ai_provider="openai", ai_api_key="x", ai_mode="always"), local)
     assert [i.total_price for i in r.items] == [2.5, 1.11, 5.39]
     assert r.warnings == local.warnings and r.confidence == local.confidence
+
+
+def test_rossmann_scan_gets_drugstore_categories(monkeypatch):
+    from app import ai_enhancer
+    from app.config import AppConfig
+
+    text = """ROSSMANN
+4001234567893 MERIDOL ZB SANFT D €7,49 A
+_ 2X 4068134184054 DOMOL HGR-TABS ECO €3,35 €6,70 A
+4001234567909 ALOVETTE RC KUTÜ B €2,79 A
+4001234567916 ALOUETTE KÜTU 8X64 €4,95 A
+4001234567923 WATTEZEUG XY €1,00 A
+Zwischensumme: €22,93
+Ihre Coupon-Ersparnis heute:
+9801234567895 10% COUPONAKTION €2,19
+Summe €20,74
+"""
+    local = parser.parse_receipt_text(text, used_ocr=True)
+    assert [(i.raw_name, i.quantity, i.total_price) for i in local.items][1] == ("DOMOL HGR-TABS ECO", 2.0, 6.7)
+
+    def ai(name, group, category):
+        return {"raw_name": name, "product_group": group, "category": category, "total_price": 1}
+
+    answer = {"items": [
+        ai("MERIDOL ZB SANFT D", "Zahnpflege", "Zahnpflege"),
+        ai("ALOUETTE KÜTU 8X64", "Käse", "Milchprodukte & Eier"),
+        ai("WATTEZEUGS XY", "Watte", "Drogerie"),
+    ]}  # fmt: skip
+    monkeypatch.setattr(ai_enhancer, "_call_openai", lambda *_: answer)
+    r = ai_enhancer.enhance_with_ai(AppConfig(ai_provider="openai", ai_api_key="x", ai_mode="always"), local)
+    assert [i.category for i in r.items] == [
+        "Drogerie & Hygiene", "Haushalt & Reinigung", "Drogerie & Hygiene", "Drogerie & Hygiene",
+        "Drogerie & Hygiene", "Rabatte & Coupons",
+    ]  # fmt: skip
+    assert r.total_amount == 20.74

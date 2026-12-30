@@ -196,7 +196,7 @@ def _is_subtotal_line(line: str) -> bool:
 def _normalize_line(line: str, used_ocr: bool) -> str:
     if used_ocr:
         line = OCR_LEADING_EURO_RE.sub("", line)
-        line = line.lstrip("\"'`´“”„‘’|,.* ")
+        line = line.lstrip("\"'`´“”„‘’|,.*_~ ")
         line = re.sub(r"(?<=[\d€])\s+[_;:.,|~-]+$", "", line)  # specks behind the price
         line = OCR_SPLIT_DECIMALS_RE.sub(",", line)
         line = re.sub(r"(?<=\d,\d{2})\s*€([12AB])$", r" € \1", line)  # flag glued to the euro sign

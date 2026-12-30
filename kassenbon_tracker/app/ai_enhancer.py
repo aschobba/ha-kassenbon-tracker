@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ from typing import Iterable
 
 import httpx
 
-from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item, match_custom_rule
+from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item, match_custom_rule, match_strong_rule
 from app.config import DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, AppConfig
 from app.parser import ParsedItem, ParsedReceipt, detect_total, normalize_merchant
 
@@ -50,6 +51,8 @@ Regeln:
 - Pfand/Leergut als is_deposit=true und Kategorie "Pfand & Leergut" (Leergutrückgabe mit negativem total_price).
 - Rabatte/Coupons als is_discount=true mit negativem total_price und Kategorie "Rabatte & Coupons".
 - total_price ist immer der auf der Artikelzeile gedruckte Betrag. Eine Folgezeile wie "2 Stk x 1,69" oder "Handeingabe E-Bon 0,995 kg" gehört zum Artikel darüber: Sie ist kein eigener Artikel, und total_price wird nicht noch einmal multipliziert.
+- Artikelnamen sind oft abgekürzt. Berücksichtige Händler und Marke: In Drogerien (Rossmann, dm, Müller) sind es meist Drogerie- oder Haushaltsartikel. Beispiele: KÜTU/KÜTÜ = Küchentücher, TOPA = Toilettenpapier, ZB = Zahnbürste, ZC = Zahncreme.
+- "category" muss wörtlich aus der Liste stammen. "Sonstiges" nur, wenn wirklich keine andere Kategorie passt.
 - Alle Beträge als Dezimalzahl mit Punkt (z. B. 1.99, nicht "1,99").
 """
 
@@ -178,6 +181,24 @@ def _has_custom_rule_match(raw_name: str, custom_rules: list[CustomRule]) -> boo
     return match_custom_rule(raw_name, custom_rules) is not None
 
 
+def _allowed_category(name: str) -> str:
+    """Map the AI's category to an allowed one; it sometimes shortens names ("Drogerie")."""
+    if name in ALLOWED_CATEGORIES:
+        return name
+    words = set(re.findall(r"\w{4,}", name.lower()))
+    matches = [c for c in ALLOWED_CATEGORIES if words & set(re.findall(r"\w{4,}", c.lower()))]
+    return matches[0] if len(matches) == 1 else "Sonstiges"
+
+
+def _find_ai_item(raw_name: str, by_name: dict[str, ParsedItem]) -> ParsedItem | None:
+    """Same item in the AI answer; tolerates OCR errors the AI has corrected ("ALOVETTE" -> "ALOUETTE")."""
+    key = _name_key(raw_name)
+    if key in by_name:
+        return by_name[key]
+    close = difflib.get_close_matches(key, by_name, n=1, cutoff=0.85)
+    return by_name[close[0]] if close else None
+
+
 def _merge_ai_categories(
     local_items: list[ParsedItem],
     ai_items: list[ParsedItem],
@@ -187,12 +208,13 @@ def _merge_ai_categories(
     by_name = {_name_key(it.raw_name): it for it in ai_items}
     merged: list[ParsedItem] = []
     for item in local_items:
-        match = by_name.get(_name_key(item.raw_name))
+        match = _find_ai_item(item.raw_name, by_name)
         if (
             match
             and not item.is_deposit
             and not item.is_discount
             and not _has_custom_rule_match(item.raw_name, custom_rules)
+            and not match_strong_rule(item.raw_name)
             # "Sonstiges" from the AI must not replace a category the local rules did recognize
             and not (match.category == "Sonstiges" and item.category != "Sonstiges")
         ):
@@ -232,10 +254,15 @@ def enhance_with_ai(
             continue
         is_deposit = bool(raw_item.get("is_deposit", False))
         is_discount = bool(raw_item.get("is_discount", False))
-        ai_cat = str(raw_item.get("category") or "Sonstiges").strip()
-        if ai_cat not in ALLOWED_CATEGORIES:
-            ai_cat = "Sonstiges"
+        ai_cat = _allowed_category(str(raw_item.get("category") or "Sonstiges").strip())
         ai_group = str(raw_item.get("product_group") or raw_name).strip()
+
+        strong = None if (is_deposit or is_discount) else match_strong_rule(raw_name)
+        if strong:
+            ai_cat, ai_group = strong
+        elif ai_cat == "Sonstiges" and not (is_deposit or is_discount):
+            # The AI often names a fitting product group ("Zahnpflege") but no category for it
+            ai_cat = categorize_item(ai_group)[0]
 
         # Respect user's explicit custom rules even when AI is enabled
         if custom_rules_list and _has_custom_rule_match(raw_name, custom_rules_list):
