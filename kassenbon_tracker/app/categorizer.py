@@ -160,6 +160,57 @@ BUILTIN_RULES: list[tuple[str, str, str]] = [
     (r"\b(katzenfutter|hundefutter|katzenstreu|leckerli|whiskas|felix|sheba|pedigree|frolic|tiernahrung|vogelfutter)\b", "Tierbedarf", "Tierbedarf"),
 ]
 
+# Names the AI likes to use for existing product groups: (word, category) -> group
+GROUP_SYNONYMS: dict[tuple[str, str], str] = {
+    ("dessert", "Milchprodukte & Eier"): "Milchdessert",
+    ("desserts", "Milchprodukte & Eier"): "Milchdessert",
+    ("pudding", "Milchprodukte & Eier"): "Milchdessert",
+    ("ei", "Milchprodukte & Eier"): "Eier",
+    ("skyr", "Milchprodukte & Eier"): "Joghurt & Quark",
+    ("fleisch", "Fleisch & Wurst"): "Frischfleisch",
+    ("rindfleisch", "Fleisch & Wurst"): "Frischfleisch",
+    ("schweinefleisch", "Fleisch & Wurst"): "Frischfleisch",
+    ("schinken", "Fleisch & Wurst"): "Wurst & Aufschnitt",
+    ("salami", "Fleisch & Wurst"): "Wurst & Aufschnitt",
+    ("cornflakes", "Grundnahrungsmittel & Konserven"): "Müsli & Cerealien",
+    ("süßigkeit", "Süßwaren & Snacks"): "Süßigkeiten & Kekse",
+    ("keks", "Süßwaren & Snacks"): "Süßigkeiten & Kekse",
+    ("limonade", "Getränke Alkoholfrei"): "Softdrinks & Schorle",
+    ("softdrink", "Getränke Alkoholfrei"): "Softdrinks & Schorle",
+    ("mineralwasser", "Getränke Alkoholfrei"): "Wasser",
+    ("apfel", "Obst & Gemüse"): "Äpfel",
+    ("banane", "Obst & Gemüse"): "Bananen",
+    ("tomate", "Obst & Gemüse"): "Tomaten",
+    ("gurke", "Obst & Gemüse"): "Gurken",
+    ("kartoffel", "Obst & Gemüse"): "Kartoffeln",
+    ("zwiebel", "Obst & Gemüse"): "Zwiebeln & Knoblauch",
+    ("möhren", "Obst & Gemüse"): "Karotten",
+    ("karotte", "Obst & Gemüse"): "Karotten",
+}
+
+
+def _group_words(name: str) -> list[str]:
+    return [w for w in re.findall(r"[a-zäöüß]+", name.lower()) if w not in {"sonstiges", "und"}]
+
+
+PRODUCT_GROUPS: list[tuple[str, str]] = list(
+    dict.fromkeys((group, category) for _pattern, group, category in [*STRONG_RULES, *BUILTIN_RULES])
+)
+
+
+def unify_product_group(group: str, category: str) -> str:
+    """Map a free-form group name to the established one of the same category, if that is unambiguous."""
+    same_category = [g for g, c in PRODUCT_GROUPS if c == category]
+    for known in same_category:
+        if known.lower() == group.strip().lower():
+            return known
+    found = set()
+    for word in _group_words(group):
+        synonym = GROUP_SYNONYMS.get((word, category))
+        found.update([synonym] if synonym else [g for g in same_category if word in _group_words(g)])
+    return found.pop() if len(found) == 1 else group
+
+
 # Common brand / packaging prefixes & suffixes to strip when creating fallback product groups
 BRAND_PREFIXES = re.compile(
     r"^(ja!|gut\s*&\s*günstig|g&g|k-classic|k-bio|rewe\s*(beste\s*wahl|bio|feine\s*welt)?|"

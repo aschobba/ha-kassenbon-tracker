@@ -80,6 +80,7 @@ def build_sensor_payloads(analytics: dict[str, Any]) -> list[tuple[str, dict[str
                     "state_class": "total",
                     "icon": "mdi:calendar-month",
                     "vormonat": kpis["previous_month_total"],
+                    "vormonat_bis_heute": kpis["previous_month_to_date"],
                     "veraenderung_prozent": kpis["month_over_month_pct"],
                     "monatsdurchschnitt": kpis["monthly_average"],
                     "kategorien": month_cats,

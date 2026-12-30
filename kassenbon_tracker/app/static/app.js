@@ -179,7 +179,7 @@ function renderOverview() {
 
   const momHtml =
     k.month_over_month_pct !== null && k.month_over_month_pct !== undefined
-      ? `<span class="${k.month_over_month_pct > 0 ? "delta-up" : "delta-down"}">${k.month_over_month_pct > 0 ? "+" : ""}${k.month_over_month_pct}% vs. Vormonat</span>`
+      ? `<span class="${k.month_over_month_pct > 0 ? "delta-up" : "delta-down"}">${k.month_over_month_pct > 0 ? "+" : ""}${k.month_over_month_pct}% vs. Vormonat (gleicher Zeitraum)</span>`
       : `Vormonat: ${fmtCurrency(k.previous_month_total, cur)}`;
 
   const latestSub = data.latest_receipt
@@ -505,7 +505,9 @@ function renderReceiptsTable() {
       return `
         <tr class="clickable-row" data-receipt-id="${r.id}">
           <td>${fmtDateDE(r.receipt_date)} ${r.receipt_time ? `<span class="muted">${escapeHtml(r.receipt_time)}</span>` : ""}</td>
-          <td><strong>${escapeHtml(r.merchant)}</strong><div class="muted">${escapeHtml(r.filename)}</div></td>
+          <td><strong>${escapeHtml(r.merchant)}</strong><div class="muted">${escapeHtml(r.filename)}</div>${
+            (r.possible_duplicates || []).length ? `<span class="pill pill-warn">⚠ Doppelt?</span>` : ""
+          }</td>
           <td>${r.item_count} Pos.</td>
           <td><span class="pill">${sourceLabels[r.source] || escapeHtml(r.source)}</span></td>
           <td><span class="pill ${confClass}">${confPct}% (${escapeHtml(r.parser_used)})</span></td>
@@ -579,6 +581,40 @@ async function saveItemRow(row) {
   }
 }
 
+function renderDuplicateBox(rec) {
+  const box = document.getElementById("modalDuplicateBox");
+  const others = rec.possible_duplicates || [];
+  box.classList.toggle("hidden", !others.length);
+  if (!others.length) return;
+  const list = others
+    .map(
+      (o) =>
+        `<button class="btn btn-secondary btn-sm" type="button" data-open-receipt="${o.id}">${escapeHtml(o.filename)}${
+          o.receipt_time ? ` (${escapeHtml(o.receipt_time)} Uhr)` : ""
+        } öffnen</button>`
+    )
+    .join(" ");
+  box.innerHTML = `
+    <div>⚠ Möglicherweise doppelt: gleicher Händler, gleiches Datum und gleicher Betrag. Beide Bons werden gezählt. Ist einer doppelt, bitte löschen.</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+      ${list}
+      <button class="btn btn-secondary btn-sm" type="button" id="btnNotDuplicate">Kein Duplikat</button>
+    </div>`;
+  box.querySelectorAll("[data-open-receipt]").forEach((btn) => {
+    btn.addEventListener("click", () => openReceiptModal(Number(btn.dataset.openReceipt)));
+  });
+  document.getElementById("btnNotDuplicate").addEventListener("click", async () => {
+    try {
+      await apiFetch(`api/receipts/${rec.id}/not-duplicate`, { method: "POST" });
+      box.classList.add("hidden");
+      showToast("Gemerkt: kein Duplikat.");
+      await refreshAll();
+    } catch (err) {
+      showToast(`Fehler: ${err.message}`, 5000);
+    }
+  });
+}
+
 async function openReceiptModal(receiptId) {
   try {
     const rec = await apiFetch(`api/receipts/${receiptId}`);
@@ -606,6 +642,14 @@ async function openReceiptModal(receiptId) {
       warnBox.classList.add("hidden");
     }
 
+    renderDuplicateBox(rec);
+    document.getElementById("productGroupList").innerHTML = [
+      ...new Set((state.analytics?.products || []).map((p) => p.product_group)),
+    ]
+      .sort((a, b) => a.localeCompare(b, "de"))
+      .map((g) => `<option value="${escapeHtml(g)}"></option>`)
+      .join("");
+
     const catOptions = state.categories
       .map((c) => `<option value="${escapeHtml(c.name)}">${c.icon} ${escapeHtml(c.name)}</option>`)
       .join("");
@@ -621,7 +665,7 @@ async function openReceiptModal(receiptId) {
               <input type="checkbox" class="item-save-rule" /> Als Regel merken
             </label>
           </td>
-          <td><input type="text" class="item-group" value="${escapeHtml(it.product_group)}" style="width:140px;" /></td>
+          <td><input type="text" class="item-group" list="productGroupList" value="${escapeHtml(it.product_group)}" style="width:140px;" /></td>
           <td><select class="item-cat">${catOptions}</select></td>
           <td class="num"><input type="number" step="0.01" class="item-qty" value="${it.quantity}" style="width:80px;" /></td>
           <td class="num"><input type="number" step="0.01" class="item-unit-price" style="width:82px;" />${
@@ -756,7 +800,21 @@ function openProductModal(product, cur) {
   document.getElementById("productModalSubtitle").textContent =
     `${product.category} · ${product.purchase_count} Käufe · Ø ${fmtCurrency(product.avg_unit_price, cur)} · Händler: ${product.merchants.join(", ")}`;
 
-  const history = product.price_history || [];
+  const articles = product.articles || [];
+  const select = document.getElementById("productArticleSelect");
+  select.innerHTML = articles
+    .map((a, i) => {
+      const trend = a.price_trend_pct === null ? "" : ` · ${a.price_trend_pct > 0 ? "+" : ""}${a.price_trend_pct}%`;
+      return `<option value="${i}">${escapeHtml(a.name)} · ${escapeHtml(a.merchant)} · ${a.purchase_count}×${trend}</option>`;
+    })
+    .join("");
+  select.onchange = () => renderArticleHistory(articles[Number(select.value)], cur);
+  renderArticleHistory(articles[0], cur);
+  document.getElementById("productModal").classList.remove("hidden");
+}
+
+function renderArticleHistory(article, cur) {
+  const history = article?.price_history || [];
   const chartEl = document.getElementById("productHistoryChart");
 
   if (history.length >= 2) {
@@ -808,8 +866,6 @@ function openProductModal(product, cur) {
       </tr>`
     )
     .join("");
-
-  document.getElementById("productModal").classList.remove("hidden");
 }
 
 /* --- Rules Tab --- */
@@ -960,6 +1016,9 @@ async function uploadFiles(fileList) {
     showToast(`Importiert: ${res.imported} neu, ${res.duplicates} Duplikat(e), ${res.errors} Fehler`);
     const failed = (res.results || []).find((r) => r.status === "error");
     if (failed) showToast(`${failed.filename}: ${failed.error}`, 6000);
+    else if (res.possible_duplicates) {
+      showToast(`Importiert, aber ${res.possible_duplicates} Bon(s) sind möglicherweise doppelt. Bitte unter „Einkäufe“ prüfen.`, 8000);
+    }
     await refreshAll();
   } catch (err) {
     showToast(`Upload-Fehler: ${err.message}`, 5000);

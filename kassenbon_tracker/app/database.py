@@ -12,7 +12,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.categorizer import CustomRule, categorize_item, match_custom_rule, match_strong_rule
+from app.categorizer import (
+    CustomRule,
+    categorize_item,
+    match_custom_rule,
+    match_strong_rule,
+    unify_product_group,
+)
 from app.parser import ParsedItem, ParsedReceipt, normalize_merchant
 
 
@@ -84,6 +90,12 @@ CREATE TABLE IF NOT EXISTS sync_logs (
     skipped_duplicates INTEGER NOT NULL DEFAULT 0,
     error_count INTEGER NOT NULL DEFAULT 0,
     message TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS confirmed_different (
+    receipt_a INTEGER NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+    receipt_b INTEGER NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+    PRIMARY KEY (receipt_a, receipt_b)
 );
 
 CREATE TABLE IF NOT EXISTS ui_preferences (
@@ -335,6 +347,39 @@ class Database:
                 result.append(d)
             return result
 
+    def find_possible_duplicates(self) -> dict[int, list[dict[str, Any]]]:
+        """Receipts with the same merchant, date and total, unless the user confirmed that they differ."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT a.id AS receipt_id, b.id, b.filename, b.receipt_time, b.source
+                FROM receipts a
+                JOIN receipts b ON b.receipt_date = a.receipt_date AND b.id != a.id
+                    AND LOWER(b.merchant) = LOWER(a.merchant)
+                    AND ABS(b.total_amount - a.total_amount) < 0.005
+                WHERE a.total_amount > 0 AND NOT EXISTS (
+                    SELECT 1 FROM confirmed_different c
+                    WHERE c.receipt_a = MIN(a.id, b.id) AND c.receipt_b = MAX(a.id, b.id)
+                )
+                ORDER BY a.id, b.id
+                """
+            ).fetchall()
+        result: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            other = dict(row)
+            result.setdefault(other.pop("receipt_id"), []).append(other)
+        return result
+
+    def confirm_not_duplicate(self, receipt_id: int) -> int:
+        """Remember that a receipt differs from all receipts it currently looks like."""
+        others = self.find_possible_duplicates().get(receipt_id, [])
+        with self.connect() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO confirmed_different (receipt_a, receipt_b) VALUES (?, ?)",
+                [(min(receipt_id, o["id"]), max(receipt_id, o["id"])) for o in others],
+            )
+        return len(others)
+
     def get_receipt(self, receipt_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
@@ -548,7 +593,7 @@ class Database:
             if row["manual_override"]:
                 manual[key] = value
             elif row["category"] != "Sonstiges":
-                seen.setdefault(key, Counter())[value] += 1
+                seen.setdefault(key, Counter())[(value[0], unify_product_group(value[1], value[0]))] += 1
         if manual_only:
             return manual
         known: dict[str, tuple[str, str]] = {}
@@ -574,8 +619,11 @@ class Database:
         for item in parsed.items:
             match = known.get(self._memory_key(item.raw_name))
             fixed = item.is_deposit or item.is_discount or match_custom_rule(item.raw_name, rules)
-            if match and not fixed and not match_strong_rule(item.raw_name):
-                item = replace(item, category=match[0], product_group=match[1])
+            if not fixed and not match_strong_rule(item.raw_name):
+                if match:
+                    item = replace(item, category=match[0], product_group=match[1])
+                else:
+                    item = replace(item, product_group=unify_product_group(item.product_group, item.category))
             items.append(item)
         return replace(parsed, items=items)
 
@@ -596,10 +644,12 @@ class Database:
                     found = match_strong_rule(r["raw_name"]) or manual.get(self._memory_key(r["raw_name"]))
                 if found is None:
                     if str(r["parser_used"]).startswith("hybrid:"):
-                        continue  # the general built-in rules know less than the AI did
-                    found = categorize_item(
-                        r["raw_name"], is_deposit=bool(r["is_deposit"]), is_discount=bool(r["is_discount"])
-                    )
+                        # The general built-in rules know less than the AI did: only unify the group name
+                        found = (r["category"], unify_product_group(r["product_group"], r["category"]))
+                    else:
+                        found = categorize_item(
+                            r["raw_name"], is_deposit=bool(r["is_deposit"]), is_discount=bool(r["is_discount"])
+                        )
                 new_cat, new_grp = found
                 if new_cat != r["category"] or new_grp != r["product_group"]:
                     conn.execute(

@@ -460,9 +460,10 @@ def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkey
         assert ana["kpis"]["weekly_average"] > 0
         assert len(ana["timeline"]["points"]) == 2
 
-        # Verify price trend for SPEZIAL ARTIKEL XYZ (4.00 -> 4.50 = +12.5%)
+        # Bought once each at two merchants: a price difference between shops is not a price trend
         xyz_prod = next(p for p in ana["products"] if "Spezial Artikel" in p["product_group"])
-        assert xyz_prod["price_trend_pct"] == 12.5
+        assert xyz_prod["price_trend_pct"] is None
+        assert len(xyz_prod["articles"]) == 2
 
         # 5. Learn custom rule from item update & verify retroactive application
         rec_list = client.get("/api/receipts").json()["receipts"]
@@ -573,7 +574,7 @@ def test_saving_a_rule_keeps_ai_categories(tmp_path: Path):
 
     db = Database(tmp_path / "t.db")
     rid = db.save_receipt(
-        _receipt([("XYZ KNUSPER", "Kekse", "Süßwaren & Snacks", 1.0), ("ABC DING", "Ding", "Sonstiges", 2.0)]),
+        _receipt([("XYZ KNUSPER", "Knusper", "Süßwaren & Snacks", 1.0), ("ABC DING", "Ding", "Sonstiges", 2.0)]),
         "h", "upload", "a.pdf",
     )
     db.add_rule(pattern="abc", category="Tierbedarf", product_group="Futter")
@@ -707,3 +708,100 @@ def test_app_stays_reachable_during_upload(tmp_path: Path, monkeypatch):
             assert (await upload).json()["errors"] == 1
 
     asyncio.run(run())
+
+
+def test_possible_duplicates_are_flagged_until_confirmed(tmp_path: Path, monkeypatch):
+    from app import main
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    monkeypatch.setattr(main, "db", db)
+    rows = [("DING", "Ding", "Sonstiges", 5.0)]
+    a, b = (db.save_receipt(_receipt(rows), h, "upload", f"{h}.pdf") for h in ("a", "b"))
+    db.save_receipt(_receipt(rows, receipt_date="2026-12-02"), "c", "upload", "c.pdf")
+    db.save_receipt(_receipt(rows, total=5.01), "d", "upload", "d.pdf")
+    assert {k: [o["id"] for o in v] for k, v in db.find_possible_duplicates().items()} == {a: [b], b: [a]}
+
+    client = TestClient(main.app)
+    assert client.get(f"/api/receipts/{b}").json()["possible_duplicates"][0]["filename"] == "a.pdf"
+    assert client.post(f"/api/receipts/{b}/not-duplicate").json() == {"confirmed": 1}
+    assert not any(r["possible_duplicates"] for r in client.get("/api/receipts").json()["receipts"])
+
+    # A third identical receipt is reported again; deleting it leaves no trace
+    third = db.save_receipt(_receipt(rows), "e", "upload", "e.pdf")
+    assert sorted(db.find_possible_duplicates()) == [a, b, third]
+    db.delete_receipt(third)
+    assert db.find_possible_duplicates() == {}
+
+
+def _freeze_today(monkeypatch, iso: str) -> None:
+    from datetime import date
+
+    from app import analytics, ha_sensors
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(iso)
+
+    monkeypatch.setattr(analytics, "date", FixedDate)
+    monkeypatch.setattr(ha_sensors, "date", FixedDate)
+
+
+def test_averages_do_not_drop_at_turn_of_year(tmp_path: Path, monkeypatch):
+    from app.database import Database
+    from app.ha_sensors import build_sensor_analytics
+
+    db = Database(tmp_path / "t.db")
+    for month in range(1, 13):
+        for day in (1, 15):
+            iso = f"2026-{month:02d}-{day:02d}"
+            db.save_receipt(_receipt([("D", "D", "Sonstiges", 150.0)], receipt_date=iso), iso, "upload", "a")
+    _freeze_today(monkeypatch, "2026-12-31")
+    assert build_sensor_analytics(db)["kpis"]["monthly_average"] == 300
+    db.save_receipt(_receipt([("D", "D", "Sonstiges", 30.0)], receipt_date="2027-01-03"), "n", "upload", "a")
+    _freeze_today(monkeypatch, "2027-01-03")
+    kpis = build_sensor_analytics(db)["kpis"]
+    assert 295 < kpis["monthly_average"] < 305
+    assert 3540 < kpis["yearly_average"] < 3660
+
+
+def test_running_month_is_compared_with_same_days(tmp_path: Path, monkeypatch):
+    from app.analytics import build_dashboard_analytics
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    for iso, total in (("2026-11-03", 50), ("2026-11-20", 400), ("2026-12-02", 60)):
+        db.save_receipt(_receipt([("D", "D", "Sonstiges", 1.0)], receipt_date=iso, total=total), iso, "upload", "a")
+    _freeze_today(monkeypatch, "2026-12-05")
+    kpis = build_dashboard_analytics(db)["kpis"]
+    assert (kpis["previous_month_total"], kpis["previous_month_to_date"], kpis["month_over_month_pct"]) == (450, 50, 20)
+    _freeze_today(monkeypatch, "2026-12-31")
+    assert build_dashboard_analytics(db)["kpis"]["previous_month_to_date"] == 450
+
+
+def test_price_trend_compares_the_same_article(tmp_path: Path):
+    from app.analytics import build_dashboard_analytics
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    milk = "Milchprodukte & Eier"
+    for n, rows in enumerate(([("*GOUDA", 2.0)], [("GOUDA", 2.2), ("MOZZARELLA", 0.8)])):
+        items = [(name, "Käse", milk, price) for name, price in rows]
+        db.save_receipt(_receipt(items, receipt_date=f"2026-12-0{n + 1}"), f"h{n}", "upload", "a.pdf")
+    cheese = build_dashboard_analytics(db)["products"][0]
+    assert cheese["price_trend_pct"] == 10.0  # not 2.00 -> 0.80
+    assert [(a["name"], a["purchase_count"]) for a in cheese["articles"]] == [("GOUDA", 2), ("MOZZARELLA", 1)]
+
+
+def test_product_groups_are_unified():
+    from app.categorizer import unify_product_group as unify
+
+    milk, grocery = "Milchprodukte & Eier", "Grundnahrungsmittel & Konserven"
+    for name in ("Dessert", "Pudding & Dessert", "milchdessert", "Milchdessert"):
+        assert unify(name, milk) == "Milchdessert"
+    assert unify("Joghurt", milk) == "Joghurt & Quark"
+    assert unify("Brot", "Backwaren & Brot") == "Brot & Toast"
+    assert unify("Käse & Joghurt", milk) == "Käse & Joghurt"  # ambiguous: unchanged
+    assert unify("Tomaten Passata", grocery) == "Tomaten Passata"  # vegetable group belongs to another category
+    assert unify("Snacks", "Süßwaren & Snacks") == "Snacks"

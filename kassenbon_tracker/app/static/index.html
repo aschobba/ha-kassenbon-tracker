@@ -381,7 +381,9 @@
             <button id="btnDeleteReceipt" class="btn btn-danger btn-sm" type="button">Löschen</button>
           </div>
         </div>
+        <div id="modalDuplicateBox" class="warning-box hidden"></div>
         <div id="modalReceiptWarnings" class="warning-box hidden"></div>
+        <datalist id="productGroupList"></datalist>
 
         <div class="table-wrap">
           <table class="data-table">
@@ -420,6 +422,8 @@
         <button class="btn btn-ghost btn-sm" data-close-modal="productModal" type="button">✕</button>
       </div>
       <div class="modal-body">
+        <label class="muted" for="productArticleSelect">Artikel</label>
+        <select id="productArticleSelect" style="max-width:100%;margin:4px 0 12px;"></select>
         <div id="productHistoryChart" class="chart-container" style="min-height: 220px;"></div>
         <div class="table-wrap" style="margin-top: 16px;">
           <table class="data-table">

@@ -286,15 +286,17 @@ def list_receipts(
     search: str | None = Query(None),
     limit: int = Query(200, ge=1, le=1000),
 ) -> dict[str, Any]:
-    return {
-        "receipts": db.list_receipts(
-            start_date=start_date or None,
-            end_date=end_date or None,
-            merchant=merchant or None,
-            search=search or None,
-            limit=limit,
-        )
-    }
+    receipts = db.list_receipts(
+        start_date=start_date or None,
+        end_date=end_date or None,
+        merchant=merchant or None,
+        search=search or None,
+        limit=limit,
+    )
+    duplicates = db.find_possible_duplicates()
+    for rec in receipts:
+        rec["possible_duplicates"] = duplicates.get(rec["id"], [])
+    return {"receipts": receipts}
 
 
 @app.get("/api/receipts/{receipt_id}")
@@ -302,7 +304,15 @@ def get_receipt(receipt_id: int) -> dict[str, Any]:
     rec = db.get_receipt(receipt_id)
     if not rec:
         raise HTTPException(status_code=404, detail="Kassenbon nicht gefunden.")
+    rec["possible_duplicates"] = db.find_possible_duplicates().get(receipt_id, [])
     return rec
+
+
+@app.post("/api/receipts/{receipt_id}/not-duplicate")
+def confirm_not_duplicate(receipt_id: int) -> dict[str, Any]:
+    if not db.get_receipt(receipt_id):
+        raise HTTPException(status_code=404, detail="Kassenbon nicht gefunden.")
+    return {"confirmed": db.confirm_not_duplicate(receipt_id)}
 
 
 @app.get("/api/receipts/{receipt_id}/pdf")
@@ -487,11 +497,13 @@ def upload_pdfs(files: list[UploadFile] = File(...)) -> dict[str, Any]:
 
     if imported > 0:
         _publish_soon()
+    duplicate_ids = db.find_possible_duplicates() if imported else {}
 
     return {
         "imported": imported,
         "duplicates": duplicates,
         "errors": errors,
+        "possible_duplicates": sum(1 for r in results if r["receipt_id"] in duplicate_ids),
         "results": results,
     }
 

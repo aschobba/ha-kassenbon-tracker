@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import calendar
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
@@ -79,6 +81,57 @@ def _iter_month_keys(start_dt: date, end_dt: date) -> list[str]:
 
 def _iter_year_keys(start_dt: date, end_dt: date) -> list[str]:
     return [str(y) for y in range(start_dt.year, end_dt.year + 1)]
+
+
+def _elapsed_periods(keys: list[str], current_key: str, elapsed_share: float) -> float:
+    """Number of periods, counting the running one only as far as it has elapsed (at least 1 in total)."""
+    if not keys:
+        return 0.0
+    count = float(len(keys))
+    if keys[-1] == current_key:
+        count += elapsed_share - 1.0
+    return max(count, 1.0)
+
+
+def _article_histories(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Price development per article (same name, unit and merchant) from chronologically sorted entries."""
+    articles: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for e in entries:
+        if float(e["unit_price"]) > 0:
+            name = re.sub(r"\s+", " ", e["raw_name"]).strip(" *").lower()
+            articles[(name, e["unit"], e["merchant"])].append(e)
+    result = []
+    for (_name, unit, merchant), rows in articles.items():
+        first, last = float(rows[0]["unit_price"]), float(rows[-1]["unit_price"])
+        result.append(
+            {
+                "name": rows[-1]["raw_name"].strip(" *"),
+                "merchant": merchant,
+                "unit": unit,
+                "purchase_count": len(rows),
+                "total": round(sum(float(r["total_price"]) for r in rows), 2),
+                "price_trend_pct": round((last - first) / first * 100.0, 1) if len(rows) >= 2 else None,
+                "price_history": [
+                    {
+                        "date": r["receipt_date"],
+                        "unit_price": round(float(r["unit_price"]), 2),
+                        "total_price": round(float(r["total_price"]), 2),
+                        "merchant": r["merchant"],
+                        "raw_name": r["raw_name"],
+                    }
+                    for r in rows[-20:]
+                ],
+            }
+        )
+    result.sort(key=lambda a: (-a["purchase_count"], -a["total"]))
+    return result
+
+
+def _combined_trend(articles: list[dict[str, Any]]) -> float | None:
+    """Average price change of the articles bought repeatedly, weighted by the money spent on them."""
+    repeated = [a for a in articles if a["price_trend_pct"] is not None and a["total"] > 0]
+    weight = sum(a["total"] for a in repeated)
+    return round(sum(a["price_trend_pct"] * a["total"] for a in repeated) / weight, 1) if weight else None
 
 
 def build_dashboard_analytics(
@@ -178,23 +231,37 @@ def build_dashboard_analytics(
     num_months = max(len(all_month_keys), 1) if dates else 0
     num_years = max(len(all_year_keys), 1) if dates else 0
 
-    weekly_avg = round(total_spend / num_weeks, 2) if num_weeks else 0.0
-    monthly_avg = round(total_spend / num_months, 2) if num_months else 0.0
-    # Yearly average: if data covers >= 12 months use actual year average, otherwise annualize from monthly average
+    # The running week and month count only as far as they have elapsed. Counting them in full would make the
+    # averages drop at the beginning of every month.
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    elapsed_weeks = _elapsed_periods(all_week_keys, curr_week_key, today.isoweekday() / 7)
+    elapsed_months = _elapsed_periods(all_month_keys, curr_month_key, today.day / days_in_month)
+
+    weekly_avg = round(total_spend / elapsed_weeks, 2) if elapsed_weeks else 0.0
+    monthly_avg = round(total_spend / elapsed_months, 2) if elapsed_months else 0.0
+    # Always 12 average months. Dividing by calendar years would halve the value whenever 12 months of data
+    # happen to touch two years.
     yearly_is_projected = num_months < 12 and num_months > 0
-    yearly_avg = (
-        round(monthly_avg * 12.0, 2)
-        if yearly_is_projected
-        else (round(total_spend / num_years, 2) if num_years else 0.0)
-    )
+    yearly_avg = round(total_spend / elapsed_months * 12.0, 2) if elapsed_months else 0.0
 
     current_week_total = round(weekly_sums.get(curr_week_key, 0.0), 2)
     current_month_total = round(monthly_sums.get(curr_month_key, 0.0), 2)
     previous_month_total = round(monthly_sums.get(prev_month_key, 0.0), 2)
     current_year_total = round(yearly_sums.get(curr_year_key, 0.0), 2)
 
-    if previous_month_total > 0:
-        mom_pct = round(((current_month_total - previous_month_total) / previous_month_total) * 100.0, 1)
+    # Fair comparison: the running month against the same days of the previous month
+    month_complete = today.day == days_in_month
+    previous_month_to_date = round(
+        sum(
+            float(r["total_amount"])
+            for r in active_receipts
+            if r["receipt_date"].startswith(prev_month_key)
+            and (month_complete or _parse_iso(r["receipt_date"]).day <= today.day)
+        ),
+        2,
+    )
+    if previous_month_to_date > 0:
+        mom_pct = round(((current_month_total - previous_month_to_date) / previous_month_to_date) * 100.0, 1)
     else:
         mom_pct = None
 
@@ -255,8 +322,8 @@ def build_dashboard_analytics(
                 "share_pct": share,
                 "item_count": cat_item_counts[cat],
                 "receipt_count": len(cat_receipt_ids[cat]),
-                "avg_per_week": round(tot / num_weeks, 2) if num_weeks else 0.0,
-                "avg_per_month": round(tot / num_months, 2) if num_months else 0.0,
+                "avg_per_week": round(tot / elapsed_weeks, 2) if elapsed_weeks else 0.0,
+                "avg_per_month": round(tot / elapsed_months, 2) if elapsed_months else 0.0,
                 "color": CATEGORY_COLORS.get(cat, "#94a3b8"),
                 "icon": CATEGORY_ICONS.get(cat, "📦"),
             }
@@ -296,13 +363,8 @@ def build_dashboard_analytics(
         avg_up = round(sum(unit_prices) / len(unit_prices), 2) if unit_prices else 0.0
         min_up = round(min(unit_prices), 2) if unit_prices else 0.0
         max_up = round(max(unit_prices), 2) if unit_prices else 0.0
-        first_up = unit_prices[0] if unit_prices else 0.0
+        articles = _article_histories(entries_sorted)
         last_up = unit_prices[-1] if unit_prices else 0.0
-        price_trend_pct = (
-            round(((last_up - first_up) / first_up) * 100.0, 1)
-            if (len(unit_prices) >= 2 and first_up > 0)
-            else None
-        )
         # Most frequent category for this group
         cat_freq: dict[str, int] = defaultdict(int)
         for e in entries_sorted:
@@ -323,20 +385,11 @@ def build_dashboard_analytics(
                 "min_unit_price": min_up,
                 "max_unit_price": max_up,
                 "last_unit_price": last_up,
-                "price_trend_pct": price_trend_pct,
+                "price_trend_pct": _combined_trend(articles),
+                "articles": articles,
                 "last_date": entries_sorted[-1]["receipt_date"],
                 "merchants": merchants_set,
                 "variants": raw_variants,
-                "price_history": [
-                    {
-                        "date": e["receipt_date"],
-                        "unit_price": round(float(e["unit_price"]), 2),
-                        "total_price": round(float(e["total_price"]), 2),
-                        "merchant": e["merchant"],
-                        "raw_name": e["raw_name"],
-                    }
-                    for e in entries_sorted[-20:]
-                ],
             }
         )
     products_breakdown.sort(key=lambda p: -p["total"])
@@ -380,6 +433,7 @@ def build_dashboard_analytics(
             "current_week_total": current_week_total,
             "current_month_total": current_month_total,
             "previous_month_total": previous_month_total,
+            "previous_month_to_date": previous_month_to_date,
             "month_over_month_pct": mom_pct,
             "current_year_total": current_year_total,
             "weekly_average": weekly_avg,

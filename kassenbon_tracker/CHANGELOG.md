@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.17
+
+- **Doppelte Bons**: Gleicher Händler, gleiches Datum und gleicher Betrag werden mit „⚠ Doppelt?“ markiert. Im Bon kann man den anderen öffnen, löschen oder „Kein Duplikat“ wählen.
+- **Preistrend je Artikel**: Verglichen wird nur noch derselbe Artikel beim selben Händler. Der Trend einer Produktgruppe ist der nach Ausgaben gewichtete Schnitt ihrer Artikel, und im Preisverlauf lässt sich der Artikel auswählen.
+- **Faire Monatswerte**: Der laufende Monat wird mit denselben Tagen des Vormonats verglichen, und in Durchschnitten zählen laufende Woche und laufender Monat nur anteilig. Neues Sensor-Attribut `vormonat_bis_heute`.
+- **Fix: Jahresdurchschnitt halbierte sich zum Jahreswechsel**, sobald 12 Monate Daten zwei Kalenderjahre berühren.
+- **Einheitliche Produktgruppen**: Varianten der KI wie „Dessert“ oder „Pudding & Dessert“ werden zusammengeführt. „Alle neu kategorisieren“ berichtigt vorhandene Bons.
+
 ## 1.0.16
 
 - **Fix: App während eines Uploads nicht erreichbar**: Das Auslesen von Scans blockierte alle anderen Anfragen. Es läuft jetzt im Hintergrund, und der Hinweis bleibt bis zum Ergebnis stehen.

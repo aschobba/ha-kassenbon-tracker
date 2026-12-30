@@ -11,7 +11,7 @@ from typing import Iterable
 
 import httpx
 
-from app.categorizer import DEFAULT_CATEGORIES, CustomRule, categorize_item, match_custom_rule, match_strong_rule
+from app.categorizer import DEFAULT_CATEGORIES, PRODUCT_GROUPS, CustomRule, categorize_item, match_custom_rule, match_strong_rule
 from app.config import DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL, AppConfig
 from app.parser import ParsedItem, ParsedReceipt, detect_total, normalize_merchant
 
@@ -52,6 +52,7 @@ Regeln:
 - Rabatte/Coupons als is_discount=true mit negativem total_price und Kategorie "Rabatte & Coupons".
 - total_price ist immer der auf der Artikelzeile gedruckte Betrag. Eine Folgezeile wie "2 Stk x 1,69" oder "Handeingabe E-Bon 0,995 kg" gehört zum Artikel darüber: Sie ist kein eigener Artikel, und total_price wird nicht noch einmal multipliziert.
 - Artikelnamen sind oft abgekürzt. Berücksichtige Händler und Marke: In Drogerien (Rossmann, dm, Müller) sind es meist Drogerie- oder Haushaltsartikel. Beispiele: KÜTU/KÜTÜ = Küchentücher, TOPA = Toilettenpapier, ZB = Zahnbürste, ZC = Zahncreme.
+- Verwende für "product_group" nach Möglichkeit eine dieser Gruppen, nur sonst eine eigene kurze: {json.dumps([g for g, _ in PRODUCT_GROUPS], ensure_ascii=False)}
 - "category" muss wörtlich aus der Liste stammen. "Sonstiges" nur, wenn wirklich keine andere Kategorie passt.
 - Alle Beträge als Dezimalzahl mit Punkt (z. B. 1.99, nicht "1,99").
 """
