@@ -54,6 +54,8 @@ Regeln:
 - Artikelnamen sind oft abgekürzt. Berücksichtige Händler und Marke: In Drogerien (Rossmann, dm, Müller) sind es meist Drogerie- oder Haushaltsartikel. Beispiele: KÜTU/KÜTÜ = Küchentücher, TOPA = Toilettenpapier, ZB = Zahnbürste, ZC = Zahncreme.
 - Verwende für "product_group" nach Möglichkeit eine dieser Gruppen, nur sonst eine eigene kurze: {json.dumps([g for g, _ in PRODUCT_GROUPS], ensure_ascii=False)}
 - "category" muss wörtlich aus der Liste stammen. "Sonstiges" nur, wenn wirklich keine andere Kategorie passt.
+- Eine einzelne "1", "2", "A" oder "B" ganz rechts hinter dem Preis ist der Steuersatz, niemals die Menge.
+- Bei ALDI steht die Mengen- oder Gewichtszeile ("5 x 1,69 €", "0,509 kg x 5,98 €/kg") ÜBER dem Artikel, zu dem sie gehört. Der Preis pro kg ist nie der total_price.
 - Alle Beträge als Dezimalzahl mit Punkt (z. B. 1.99, nicht "1,99").
 """
 
@@ -224,6 +226,39 @@ def _merge_ai_categories(
     return merged
 
 
+def _keep_local_quantities(local_items: list[ParsedItem], ai_items: list[ParsedItem]) -> list[ParsedItem]:
+    """AI items whose total is confirmed by the parser take its quantity; the AI confuses it with the VAT code."""
+    by_name = {_name_key(it.raw_name): it for it in local_items}
+    result = []
+    for item in ai_items:
+        local = _find_ai_item(item.raw_name, by_name)
+        if local and local.total_price == item.total_price:
+            item = replace(item, quantity=local.quantity, unit=local.unit, unit_price=local.unit_price)
+        result.append(item)
+    return result
+
+
+def _add_missing_items(
+    local_items: list[ParsedItem], ai_items: list[ParsedItem], stated_total: float
+) -> list[ParsedItem]:
+    """Add items only the AI recognized, as far as they bring the sum closer to the receipt total."""
+    result = list(local_items)
+    known = {_name_key(it.raw_name) for it in local_items}
+    position = 0
+    for item in ai_items:
+        key = _name_key(item.raw_name)
+        if difflib.get_close_matches(key, known, n=1, cutoff=0.8):
+            position = next(
+                (i + 1 for i, it in enumerate(result) if _name_key(it.raw_name) == key), min(position + 1, len(result))
+            )
+            continue
+        missing = stated_total - sum(it.total_price for it in result)
+        if abs(missing - item.total_price) < abs(missing) - 0.005:
+            result.insert(position, item)
+            position += 1
+    return result
+
+
 def enhance_with_ai(
     config: AppConfig,
     local_result: ParsedReceipt,
@@ -316,11 +351,20 @@ def enhance_with_ai(
     # Scans: the parser already cleaned up and combined several readings, the raw text is only one of them.
     stated_total = local_result.total_amount if local_result.total_detected else detect_total(local_result.raw_text)
     warnings: list[str] = []
-    local_sum = round(sum(i.total_price for i in local_result.items), 2)
-    if local_result.items and stated_total is not None and abs(local_sum - stated_total) <= 0.05:
-        ai_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
+    if local_result.items and stated_total is not None:
         total_amount = stated_total
-        warnings = list(local_result.warnings)
+        local_sum = round(sum(i.total_price for i in local_result.items), 2)
+        ai_sum = round(sum(i.total_price for i in ai_items), 2)
+        if abs(local_sum - stated_total) <= 0.05:
+            ai_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
+            warnings = list(local_result.warnings)
+        elif abs(ai_sum - stated_total) <= 0.05:
+            ai_items = _keep_local_quantities(local_result.items, ai_items)
+        else:
+            # Neither adds up. What the parser read is printed on the receipt, whereas the AI may invent
+            # numbers, so only items the parser missed are taken from the AI.
+            local_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
+            ai_items = _add_missing_items(local_items, ai_items, stated_total)
 
     items_sum = round(sum(i.total_price for i in ai_items), 2)
     if total_amount <= 0:
@@ -330,6 +374,10 @@ def enhance_with_ai(
     confidence = 0.96 if diff <= 0.05 else (0.88 if total_amount and diff / total_amount <= 0.08 else 0.78)
     if warnings:
         confidence = min(confidence, local_result.confidence)  # e.g. prices combined from a poor scan
+    if diff > 0.05:
+        shown = [f"{value:.2f}".replace(".", ",") for value in (items_sum, total_amount)]
+        warnings.append(f"Artikel ergeben {shown[0]} €, auf dem Bon stehen {shown[1]} €: bitte Preise prüfen.")
+        confidence = min(confidence, 0.8)
 
     return ParsedReceipt(
         merchant=merchant,

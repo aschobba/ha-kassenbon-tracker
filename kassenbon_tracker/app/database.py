@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import sqlite3
@@ -328,7 +329,8 @@ class Database:
 
         sql = f"""
             SELECT r.*,
-                   COUNT(ri.id) AS item_count
+                   COUNT(ri.id) AS item_count,
+                   ROUND(COALESCE(SUM(ri.total_price), 0), 2) AS items_sum
             FROM receipts r
             LEFT JOIN receipt_items ri ON ri.receipt_id = r.id
             WHERE {' AND '.join(clauses)}
@@ -572,6 +574,105 @@ class Database:
         with self.connect() as conn:
             cur = conn.execute("DELETE FROM custom_rules WHERE id = ?", (rule_id,))
             return cur.rowcount > 0
+
+    def recalculate_from_text(self) -> dict[str, Any]:
+        """Take quantities and prices of all receipts from their stored text again, without AI.
+
+        A receipt is changed only if the items read now add up exactly to its total. Categories, manual choices,
+        merchant, date and total stay as they are.
+        """
+        from app.parser import parse_receipt_text
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        backup_path = self.db_path.with_suffix(f".before_recalc.{stamp}.db")
+        backup = sqlite3.connect(str(backup_path))
+        with self.connect() as conn:
+            conn.backup(backup)
+        backup.close()
+
+        rules = self.list_rules()
+        updated = 0
+        unresolved: list[dict[str, Any]] = []
+        with self.connect() as conn:
+            for rec in conn.execute("SELECT * FROM receipts ORDER BY receipt_date DESC").fetchall():
+                old = conn.execute(
+                    "SELECT * FROM receipt_items WHERE receipt_id = ? ORDER BY id", (rec["id"],)
+                ).fetchall()
+                parsed = None
+                for used_ocr in (False, True):
+                    candidate = parse_receipt_text(rec["raw_text"] or "", custom_rules=rules, used_ocr=used_ocr)
+                    items_sum = round(sum(i.total_price for i in candidate.items), 2)
+                    if candidate.items and candidate.total_detected and items_sum == candidate.total_amount:
+                        if items_sum == round(rec["total_amount"], 2):
+                            parsed = candidate
+                            break
+                if parsed is None:
+                    items_sum = round(sum(r["total_price"] for r in old), 2)
+                    if abs(items_sum - rec["total_amount"]) > 0.05:
+                        unresolved.append(
+                            {
+                                "id": rec["id"],
+                                "merchant": rec["merchant"],
+                                "receipt_date": rec["receipt_date"],
+                                "total_amount": rec["total_amount"],
+                                "items_sum": items_sum,
+                            }
+                        )
+                    continue
+
+                items, manual = self._with_previous_categories(parsed.items, old)
+                before = [(r["quantity"], r["unit_price"], r["total_price"], r["category"]) for r in old]
+                after = [
+                    (round(i.quantity, 3), round(i.unit_price, 2), round(i.total_price, 2), i.category) for i in items
+                ]
+                if before == after:
+                    continue
+                conn.execute("DELETE FROM receipt_items WHERE receipt_id = ?", (rec["id"],))
+                self._insert_items(conn, rec["id"], items)
+                ids = conn.execute(
+                    "SELECT id FROM receipt_items WHERE receipt_id = ? ORDER BY id", (rec["id"],)
+                ).fetchall()
+                conn.executemany(
+                    "UPDATE receipt_items SET manual_override = 1 WHERE id = ?", [(ids[i]["id"],) for i in manual]
+                )
+                warnings = [w for w in json.loads(rec["warnings_json"] or "[]") if "weich" not in w and "ergeben" not in w]
+                conn.execute(
+                    "UPDATE receipts SET confidence = ?, warnings_json = ?, updated_at = ? WHERE id = ?",
+                    (
+                        rec["confidence"] if warnings else 0.96,
+                        json.dumps(warnings, ensure_ascii=False),
+                        _utcnow(),
+                        rec["id"],
+                    ),
+                )
+                updated += 1
+        if not updated:
+            backup_path.unlink(missing_ok=True)
+        return {"updated_count": updated, "unresolved": unresolved}
+
+    @staticmethod
+    def _with_previous_categories(
+        items: list[ParsedItem], old: list[sqlite3.Row]
+    ) -> tuple[list[ParsedItem], list[int]]:
+        """Give re-read items the category and group of the stored item with the same name (in order)."""
+
+        def key(name: str) -> str:
+            return re.sub(r"^\d+\s+|[^\w]+", "", name.lower())
+
+        free = list(old)
+        result: list[ParsedItem] = []
+        manual: list[int] = []
+        for index, item in enumerate(items):
+            close = difflib.get_close_matches(key(item.raw_name), [key(r["raw_name"]) for r in free], n=1, cutoff=0.8)
+            row = next((r for r in free if close and key(r["raw_name"]) == close[0]), None)
+            if row is not None:
+                free.remove(row)
+                if row["manual_override"] or not (item.is_deposit or item.is_discount):
+                    item = replace(item, category=row["category"], product_group=row["product_group"])
+                if row["manual_override"]:
+                    manual.append(index)
+            result.append(item)
+        return result, manual
 
     @staticmethod
     def _memory_key(raw_name: str) -> str:

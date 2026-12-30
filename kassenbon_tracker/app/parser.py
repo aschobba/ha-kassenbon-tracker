@@ -160,7 +160,7 @@ DATE_YMD_RE = re.compile(r"\b(?P<y>20\d{2})-(?P<m>[01]\d)-(?P<d>[0-3]\d)(?!\d)")
 # "+" is excluded because "+01:00" in TSE timestamps is the UTC offset, not a time of day
 TIME_RE = re.compile(r"(?<![\d:+])(?P<h>[01]\d|2[0-3]):(?P<m>[0-5]\d)(?::\d{2})?(?!\d)")
 
-DEPOSIT_RE = re.compile(r"(?i)\b(pfand(?:wert)?|leergut|einwegpfand|mehrwegpfand|dpg)\b")
+DEPOSIT_RE = re.compile(r"(?i)\b(pfand(?:wert)?|leergut|leerg|einwegpfand|mehrwegpfand|dpg)\b")
 DISCOUNT_RE = re.compile(r"(?i)\b(rabatt|coupon|aktion|nachlass|sofortrabatt|lidl\s*plus|preisvorteil|gutschein)\b")
 
 
@@ -174,6 +174,10 @@ OCR_SPLIT_DECIMALS_RE = re.compile(r"(?<=\d), (?=\d{2}(?!\d))")
 OCR_TAX_FLAG_RE = re.compile(r"(?<=\d,\d{2})(?:\s+[49]|4|A|\.\s*A)$")
 # VAT flag "1" (ALDI) misread or glued to the euro sign: "2,49 € ]", "1,29 € I", "2,5081"
 OCR_TAX_ONE_RE = re.compile(r"(?<=\d,\d{2})(?:\s*[€£]\s*[\]\[|Il!1]|\s*81)$")
+# VAT flag "2" (ALDI) misread: "2,65 € Z"
+OCR_TAX_TWO_RE = re.compile(r"(?<=\d,\d{2})\s*[€£]\s*[Zz]$")
+# Speck inside the decimals: "3,7/9 €" -> "3,79 €"
+OCR_SPECK_IN_DECIMALS_RE = re.compile(r"(?<=\d,\d)[/\\|'’`.](?=\d\s*€)")
 # Article number (EAN/GTIN) in front of the item name, optionally after a quantity: "2X 4001234567890 NAME"
 LEADING_EAN_RE = re.compile(r"^(?P<qty>\d{1,2}\s*[xX]\s+)?(?:\d{3}\s?\d{9,10}|\d{8})\s+(?=.*[^\W\d_]{2})")
 # Quantity in front and unit price behind the name: "2X NAME 3,35" (+ line total). The digit of the quantity
@@ -200,6 +204,8 @@ def _normalize_line(line: str, used_ocr: bool) -> str:
         line = re.sub(r"(?<=[\d€])\s+[_;:.,|~-]+$", "", line)  # specks behind the price
         line = OCR_SPLIT_DECIMALS_RE.sub(",", line)
         line = re.sub(r"(?<=\d,\d{2})\s*€([12AB])$", r" € \1", line)  # flag glued to the euro sign
+        line = OCR_SPECK_IN_DECIMALS_RE.sub("", line)
+        line = OCR_TAX_TWO_RE.sub(" € 2", line)
         line = OCR_TAX_ONE_RE.sub(" € 1", line)
         line = OCR_TAX_FLAG_RE.sub(" A", line)
     line = LEADING_EURO_RE.sub(r"\1", line)
@@ -524,6 +530,10 @@ def detect_date_and_time(text: str, fallback_date: date | None = None) -> tuple[
 
 def detect_total(text: str) -> float | None:
     """Extract the stated total amount from the receipt text."""
+    # REWE lists discounts once more after the receipt, with a "Summe" of their own
+    benefits = re.search(r"(?im)^.*\bvorteile\b.*\bheute\b", text)
+    if benefits and TOTAL_LINE_RE.search(text[: benefits.start()]):
+        text = text[: benefits.start()]
     matches = list(TOTAL_LINE_RE.finditer(text))
     if not matches:
         card = CARD_TOTAL_RE.search(text)
@@ -615,10 +625,11 @@ def parse_receipt_text(
                 # If previous line was an item whose total matches qty*unit_price (e.g. LIDL/REWE format:
                 #   "MILBONA MILCH"
                 #   "2 x 1,09      2,18 B"  OR  "MILBONA MILCH   2,18 B" followed by "2 Stk x 1,09")
-                if items and abs(items[-1].total_price - round(qty * unit_price, 2)) <= 0.03:
+                # Returned deposits are negative, but their quantity line is not ("-1,80", "12 Stk x 0,15")
+                if items and abs(abs(items[-1].total_price) - round(qty * unit_price, 2)) <= 0.03:
                     items[-1].quantity = qty
                     items[-1].unit = unit
-                    items[-1].unit_price = round(unit_price, 2)
+                    items[-1].unit_price = round(unit_price if items[-1].total_price >= 0 else -unit_price, 2)
                 elif line_total_str is not None and items and items[-1].total_price == 0.0:
                     lt = _to_float(line_total_str.rstrip("-"))
                     if line_total_str.endswith("-"):
@@ -721,6 +732,8 @@ def parse_receipt_text(
                         pass
 
         is_deposit = bool(DEPOSIT_RE.search(raw_name))
+        if is_deposit:  # "PFANDWERT 0,25", "PFAND 0,15 EUR": deposit per piece printed behind the name
+            raw_name = re.sub(r"\s+\d{1,2}[.,]\d{2}(?:\s*(?:€|EURO?))?$", "", raw_name)
         is_discount = bool(DISCOUNT_RE.search(raw_name)) or (price_val < 0 and not is_deposit)
 
         category, product_group = categorize_item(

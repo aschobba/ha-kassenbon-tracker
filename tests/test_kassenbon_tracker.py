@@ -366,9 +366,11 @@ def test_ai_supplies_categories_but_not_prices_when_local_prices_add_up(monkeypa
     assert merged_by_name["9 WEIZEN BROETCH"].category == "Süßwaren & Snacks"
     assert merged_by_name["9 WEIZEN BROETCH"].product_group == "Mein Gebäck"
 
-    # Local prices that do not add up are still replaced by the AI result
+    # Printed prices are kept even if one item could not be read; the AI's numbers do not replace them
     broken = parse_receipt_text(REWE_QTY_TEXT.replace("APFEL ROT 1,98 B", "APFEL ROT"))
-    assert len(ai_enhancer.enhance_with_ai(config, broken).items) == 2
+    kept = ai_enhancer.enhance_with_ai(config, broken)
+    assert [i.total_price for i in kept.items] == [i.total_price for i in broken.items]
+    assert "bitte Preise prüfen" in kept.warnings[-1]
 
 
 def test_existing_merchants_are_merged_on_startup(tmp_path: Path):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.18
+
+- **Fix: Steuersatz als Menge, Kilopreis als Artikelpreis**: Gingen Artikel und Bonsumme nicht auf, wurden alle Zahlen der KI übernommen. Jetzt gelten die vom Bon gelesenen Mengen und Preise, und die KI ergänzt nur fehlende Artikel.
+- **ALDI-Scans**: Lesefehler wie `3,7/9 €` und `2,65 € Z` werden korrigiert.
+- **Hinweis bei Abweichungen**: Ergeben die Artikel nicht die Bonsumme, steht das jetzt im Bon und in der Liste.
+- **„Mengen & Preise nachrechnen“** (Regeln & Kategorien): Berichtigt vorhandene Bons aus dem gespeicherten Text, ohne KI und ohne Kategorien zu ändern. Geändert wird nur, was genau die Bonsumme ergibt; vorher wird die Datenbank gesichert.
+- **REWE**: `LEERG.` zählt als Leergut statt als Rabatt und bekommt seine Menge; die „Summe“ der Rabattübersicht wird nicht mehr als Bonsumme gelesen.
+
 ## 1.0.17
 
 - **Doppelte Bons**: Gleicher Händler, gleiches Datum und gleicher Betrag werden mit „⚠ Doppelt?“ markiert. Im Bon kann man den anderen öffnen, löschen oder „Kein Duplikat“ wählen.

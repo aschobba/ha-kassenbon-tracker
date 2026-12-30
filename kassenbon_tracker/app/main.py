@@ -299,6 +299,13 @@ def list_receipts(
     return {"receipts": receipts}
 
 
+@app.post("/api/receipts/recalculate")
+def recalculate_receipts() -> dict[str, Any]:
+    result = db.recalculate_from_text()
+    _publish_soon()
+    return result
+
+
 @app.get("/api/receipts/{receipt_id}")
 def get_receipt(receipt_id: int) -> dict[str, Any]:
     rec = db.get_receipt(receipt_id)

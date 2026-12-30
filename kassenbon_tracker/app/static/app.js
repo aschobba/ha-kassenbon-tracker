@@ -507,6 +507,10 @@ function renderReceiptsTable() {
           <td>${fmtDateDE(r.receipt_date)} ${r.receipt_time ? `<span class="muted">${escapeHtml(r.receipt_time)}</span>` : ""}</td>
           <td><strong>${escapeHtml(r.merchant)}</strong><div class="muted">${escapeHtml(r.filename)}</div>${
             (r.possible_duplicates || []).length ? `<span class="pill pill-warn">⚠ Doppelt?</span>` : ""
+          }${
+            r.item_count && Math.abs(r.items_sum - r.total_amount) > 0.05
+              ? `<span class="pill pill-warn" title="Artikel und Bonsumme passen nicht zusammen">⚠ Artikel ergeben ${fmtCurrency(r.items_sum, r.currency || cur)}</span>`
+              : ""
           }</td>
           <td>${r.item_count} Pos.</td>
           <td><span class="pill">${sourceLabels[r.source] || escapeHtml(r.source)}</span></td>
@@ -1327,6 +1331,21 @@ function initEvents() {
       await refreshAll();
     } catch (err) {
       showToast(`Fehler: ${err.message}`);
+    }
+  });
+
+  document.getElementById("btnRecalculate").addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("api/receipts/recalculate", { method: "POST" });
+      const open = res.unresolved.length ? ` ${res.unresolved.length} Bon(s) bitte von Hand prüfen, siehe „Einkäufe“.` : "";
+      showToast(`${res.updated_count} Bon(s) berichtigt.${open}`, 8000);
+      await refreshAll();
+    } catch (err) {
+      showToast(`Fehler: ${err.message}`, 5000);
+    } finally {
+      btn.disabled = false;
     }
   });
 
