@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.10
+
+- **Fix: Handy-Scans liefen in den Timeout** (`pdftoppm … timed out after 45 seconds`): Seiten werden jetzt auf eine feste Pixelgröße statt mit festen 250 dpi gerendert.
+- **Bessere Texterkennung bei fotografierten Bons**: Seitenrand abschneiden, gewölbte oder leicht schiefe Zeilen begradigen, Kontrast anheben. Durchscheinender Rückseitendruck (z. B. ALDI) wird entfernt. Ergeben die Artikel nicht die Bonsumme, wird der Bon bis zu sechsmal unterschiedlich gelesen und die Lesungen werden zusammengeführt; so ermittelte Preise sind mit einem Hinweis gekennzeichnet.
+- **Rossmann-Bons**: `€` vor dem Preis, Artikelnummer vor dem Namen, Stückpreis hinter dem Namen und Coupons als Rabatt werden erkannt.
+- **Fix: Uhrzeit** `01:00` durch die Zeitzone in TSE-Zeitstempeln (`+01:00`) oder durch Öffnungszeiten (`7:00 - 21:00 Uhr`).
+
 ## 1.0.9
 
 - **Fix: Netto- statt Bruttobetrag als Bonsumme**: Bei Bons mit MwSt-Tabelle (z. B. REWE: `Gesamtbetrag 23,81 2,70 26,51`) übernahm der lokale Parser den Nettobetrag. Jetzt zählt die Zeile `SUMME`, ersatzweise der Bruttobetrag der Tabelle. Bereits importierte, lokal gelesene Bons bitte einmal über *Details → ↻ Neu auslesen* aktualisieren.
