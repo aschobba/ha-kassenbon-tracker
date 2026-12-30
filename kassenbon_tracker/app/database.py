@@ -414,6 +414,15 @@ class Database:
         with self.connect() as conn:
             conn.execute(f"UPDATE receipt_items SET {', '.join(updates)} WHERE id = ?", params)
             row = conn.execute("SELECT * FROM receipt_items WHERE id = ?", (item_id,)).fetchone()
+            if row and row["quantity"] > 0:
+                # The price history uses the unit price, so it must follow edits of quantity or total.
+                # A printed unit price that still fits (within rounding) is kept.
+                qty, total = row["quantity"], row["total_price"]
+                if abs(qty * row["unit_price"] - total) > 0.01 + qty * 0.005:
+                    conn.execute(
+                        "UPDATE receipt_items SET unit_price = ? WHERE id = ?", (round(total / qty, 2), item_id)
+                    )
+                    row = conn.execute("SELECT * FROM receipt_items WHERE id = ?", (item_id,)).fetchone()
             return dict(row) if row else None
 
     def get_all_items_with_receipts(

@@ -632,3 +632,17 @@ def test_unreadable_upload_is_reported_not_stored(tmp_path: Path, monkeypatch):
     db = Database(tmp_path / "t.db")
     res = ingest_pdf_bytes(db, AppConfig(data_dir=tmp_path), build_minimal_pdf([""]), "scan.pdf", "upload")
     assert res.status == "error" and db.list_receipts() == []
+
+
+def test_unit_price_follows_manual_edits(tmp_path: Path):
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    rid = db.save_receipt(_receipt([("TABS", "Tabs", "Sonstiges", 6.7)]), "h", "upload", "a.pdf")
+    item_id = db.get_receipt(rid)["items"][0]["id"]
+    assert db.update_item(item_id, quantity=2)["unit_price"] == 3.35
+    assert db.update_item(item_id, total_price=8.0)["unit_price"] == 4.0
+    # Weighed goods: the printed price per kg still fits and stays as it is
+    with db.connect() as conn:
+        conn.execute("UPDATE receipt_items SET quantity = 0.335, unit_price = 2.99, total_price = 1.0")
+    assert db.update_item(item_id, category="Alkohol", quantity=0.335, total_price=1.0)["unit_price"] == 2.99

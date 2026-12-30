@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.13
+
+- **Klarere Anzeige im Bon**: Die Spalte heißt jetzt „Gesamtpreis“, und bei Mengen ungleich 1 steht darunter der Stückpreis (`2 × 3,35 €`).
+- **Fix: Stückpreis nach manueller Korrektur**: Ändert man Menge oder Gesamtpreis, wird der Stückpreis für den Preisverlauf mit angepasst. Früher korrigierte Artikel werden beim nächsten Speichern (✓) berichtigt.
+
 ## 1.0.12
 
 - **Fix: Küchentücher als Käse**: Eindeutige Drogerie-Marken und Abkürzungen (`KÜTU`, Alouette, Meridol, Domol, Denkmit) werden fest zugeordnet und nicht mehr von der KI überschrieben.

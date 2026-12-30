@@ -525,6 +525,15 @@ function parseDecimalInput(val, fallback = 0) {
   return Number.isFinite(num) ? num : fallback;
 }
 
+// "2 × 3,35 €" below the line total. Keeps the printed unit price as long as it matches quantity and total.
+function unitPriceHint(qty, total, unit, storedUnitPrice, cur) {
+  if (!(qty > 0) || qty === 1) return "";
+  const matches = Math.abs(qty * storedUnitPrice - total) <= 0.01 + qty * 0.005;
+  const amount = qty.toLocaleString("de-DE", { maximumFractionDigits: 3 });
+  const unitLabel = unit && unit !== "Stk" ? ` ${unit}` : "";
+  return `${amount}${unitLabel} × ${fmtCurrency(matches ? storedUnitPrice : total / qty, cur)}`;
+}
+
 function updateModalSaveButtonLabel() {
   const btn = document.getElementById("btnSaveReceiptMeta");
   if (!btn) return;
@@ -616,7 +625,7 @@ async function openReceiptModal(receiptId) {
           <td><input type="text" class="item-group" value="${escapeHtml(it.product_group)}" style="width:140px;" /></td>
           <td><select class="item-cat">${catOptions}</select></td>
           <td class="num"><input type="number" step="0.01" class="item-qty" value="${it.quantity}" style="width:68px;" /></td>
-          <td class="num"><input type="number" step="0.01" class="item-price" value="${Number(it.total_price).toFixed(2)}" style="width:82px;" /></td>
+          <td class="num"><input type="number" step="0.01" class="item-price" value="${Number(it.total_price).toFixed(2)}" style="width:82px;" /><div class="item-unit-hint muted" style="font-size:0.75rem;margin-top:3px;white-space:nowrap;"></div></td>
           <td class="num"><button class="btn btn-primary btn-sm btn-save-item" type="button" title="Diese Position speichern">✓</button></td>
         </tr>`
       )
@@ -627,6 +636,19 @@ async function openReceiptModal(receiptId) {
       const row = tbody.querySelector(`[data-item-row="${it.id}"]`);
       if (!row) return;
       row.querySelector(".item-cat").value = it.category;
+
+      const updateHint = () => {
+        row.querySelector(".item-unit-hint").textContent = unitPriceHint(
+          parseDecimalInput(row.querySelector(".item-qty").value, 0),
+          parseDecimalInput(row.querySelector(".item-price").value, 0),
+          it.unit,
+          Number(it.unit_price),
+          rec.currency || "EUR"
+        );
+      };
+      row.querySelector(".item-qty").addEventListener("input", updateHint);
+      row.querySelector(".item-price").addEventListener("input", updateHint);
+      updateHint();
 
       const markDirty = () => {
         row.dataset.dirty = "true";
