@@ -8,6 +8,7 @@
 - **Sensoren: Durchschnitte über die letzten 12 Kalendermonate** statt seit dem ersten Bon.
 - **Schneller: Speichern in der Oberfläche** wartet nicht mehr auf die Sensor-Veröffentlichung.
 - **Fix: Schwer lesbare Scans mit KI**: Die aus mehreren Lesungen ermittelten Preise und der Prüfhinweis werden nicht mehr von der KI überschrieben.
+- **Umzug vom Original-Add-on**: Backup nach `/share/kassenbon_import/` legen, dann werden Bons, PDFs, Regeln und Korrekturen beim ersten Start übernommen.
 - **Unlesbare Uploads werden gemeldet** statt als leerer 0-€-Bon gespeichert.
 
 ## 1.0.10

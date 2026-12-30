@@ -1,9 +1,13 @@
+> **Fork** von [keesedip/ha-kassenbon-tracker](https://github.com/keesedip/ha-kassenbon-tracker) mit besserer Scan-Erkennung und weiteren Korrekturen, siehe [Changelog](kassenbon_tracker/CHANGELOG.md).
+>
+> **Umzug vom Original:** altes Add-on stoppen, Backup davon herunterladen (unverschlüsselt) und die `.tar`-Datei nach `/share/kassenbon_import/` legen. Beim ersten Start übernimmt dieses Add-on Bons, PDFs, Regeln und manuelle Korrekturen. Die Add-on-Konfiguration muss neu eingetragen werden.
+
 <p align="center">
   <img src="docs/images/logo.png" alt="Kassenbon Tracker — Home Assistant App" width="680" />
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkeesedip%2Fha-kassenbon-tracker">
+  <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Faschobba%2Fha-kassenbon-tracker">
     <img src="https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg" alt="Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled." />
   </a>
 </p>
@@ -63,7 +67,7 @@ Der **Kassenbon Tracker** ist eine **Home Assistant App (Add-on)** für Home Ass
 ### Methode 1: 1-Klick-Installation (empfohlen)
 
 1. Klicke oben auf den Button **„Add Repository“** (My Home Assistant).
-2. Bestätige in deiner Home-Assistant-Instanz das Hinzufügen des Repositories `https://github.com/keesedip/ha-kassenbon-tracker`.
+2. Bestätige in deiner Home-Assistant-Instanz das Hinzufügen des Repositories `https://github.com/aschobba/ha-kassenbon-tracker`.
 3. Öffne im **Add-on Store** die App **Kassenbon Tracker** und klicke auf **Installieren**.
 
 ### Methode 2: Manuell im Home Assistant Add-on Store
@@ -72,7 +76,7 @@ Der **Kassenbon Tracker** ist eine **Home Assistant App (Add-on)** für Home Ass
 2. Klicke oben rechts auf **⋮ → Repositories**.
 3. Füge folgende URL hinzu und klicke auf **Hinzufügen**:
    ```text
-   https://github.com/keesedip/ha-kassenbon-tracker
+   https://github.com/aschobba/ha-kassenbon-tracker
    ```
 4. Lade die Seite ggf. kurz neu, wähle **Kassenbon Tracker** aus und klicke auf **Installieren**.
 

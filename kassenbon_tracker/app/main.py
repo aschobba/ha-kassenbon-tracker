@@ -28,6 +28,7 @@ from app.database import Database
 from app.demo import seed_demo_receipts
 from app.ha_sensors import LAST_PUBLISH_STATUS, build_sensor_analytics, build_sensor_payloads, publish_ha_sensors
 from app.ingestion import backfill_archive_folder, ingest_pdf_bytes, run_full_sync
+from app.migration import import_backup
 from app.parser import parse_pdf_receipt
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("kassenbon_tracker")
 
+import_backup(config.data_dir)
 db = Database(config.db_path)
 scheduler = BackgroundScheduler()
 sync_lock = threading.Lock()
