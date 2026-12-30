@@ -807,3 +807,61 @@ def test_product_groups_are_unified():
     assert unify("Käse & Joghurt", milk) == "Käse & Joghurt"  # ambiguous: unchanged
     assert unify("Tomaten Passata", grocery) == "Tomaten Passata"  # vegetable group belongs to another category
     assert unify("Snacks", "Süßwaren & Snacks") == "Snacks"
+
+
+@pytest.mark.parametrize(
+    ("category", "names"),
+    [
+        ("Haushaltswaren & Geschirr", ["TRINKGLAS KLEIN", "WEISSWEINGLAS X2", "SERVIERPLATTE", "KINDERBESTECK", "AIRUP FLASCHE"]),
+        ("Pflanzen & Blumen", ["ZWEIGE FORSYTHIA", "Z.WEIDENKAETZCHE", "WEIHN.STERN ROT", "REWE BW CHRYSAN", "NELKENSCHOEN"]),
+        ("Freizeit, Spielzeug & Schreibwaren", ["FIFA MULTI PACK", "Zeitschrif.allg.", "PRESSEERZEUGNIS", "6ER PATRONEN BLA", "STICKERBOGEN FRI", "71890 FIGURES", "ALLESKLEBER O.L"]),
+        ("Grundnahrungsmittel & Konserven", ["MAIS 370ML", "BACKKAKAO", "BIO CHIA SAAT", "HUMMUS PINIENKE", "SALATSAUCE", "CURRY MANGO SAUC", "KNOBL. SAUCE", "DESSERT SOSSE", "DELI BRUEHE", "CRISPY CHILI OIL", "MUSKATNUSS GANZ", "BIO SCHWARZKUEMM", "BOURB. VANILLE", "EXPR. BASM", "TORTENGUSS ROT", "GELB LENSMITTELF", "LEBENSMITTELFARB", "BIRCHER MUESLI", "MANDELN GEHOBELT"]),
+        ("Milchprodukte & Eier", ["WHEY PROTEIN", "WHEY DARK COOK", "BIO-FASSBUT.SAUE", "*SAHNEJ.HIMBE PA", "GRIESSP. TRADIT", "GR. DESSERT VAN"]),
+        ("Tiefkühl & Fertiggerichte", ["ROTES CURRY HAEH", "CREMISSIMO SOLER"]),
+        ("Getränke Alkoholfrei", ["CC Z.KOF.EW4X1,5", "CC EW 2L PET", "MILDER MULTI-VIT", "AIRUP POD"]),
+        ("Haushalt & Reinigung", ["ALL IN ONE 30TAB", "ALLZWECKTUECHER", "RPP TASCHE REWE"]),
+        ("Backwaren & Brot", ["C&W Benjam.Torte", "TORTILLIAS", "G&G Mi.Windbeutel", "9 WEIZEN BROETCH", "KAISERBROETCHEN"]),
+        ("Süßwaren & Snacks", ["EXTRA PROF. CITR", "KS WEIHNACHTSMAN", "ERDNUESSE GER", "TORTILLA CHIPS"]),
+        ("Obst & Gemüse", ["SALAT SALATTRIO", "KNOBLAUCH FRISCH", "TOMATENSTR. MAR", "DILL-KRAEUTER"]),
+        ("Alkohol", ["GRAF V.WACKERB", "WEISSWEIN QBA"]),
+    ],
+)  # fmt: skip
+def test_real_abbreviated_names(category, names):
+    from app.categorizer import categorize_item
+
+    assert {n: categorize_item(n)[0] for n in names} == dict.fromkeys(names, category)
+
+
+def test_loyalty_discount_counts_for_the_item_above(tmp_path: Path):
+    from app.analytics import build_dashboard_analytics
+    from app.database import Database
+    from app.parser import parse_receipt_text
+
+    db = Database(tmp_path / "t.db")
+    text = "REWE\nTRINKGLAS KLEIN 20,95 A *\nTreuerabatt -19,95 A\nMILCH 1,00 B\nApp Gutschein -0,50 B\nSUMME EUR 1,50\n"
+    rid = db.save_receipt(parse_receipt_text(text), "h", "upload", "a.pdf")
+
+    def totals():
+        return {c["category"]: c["total"] for c in build_dashboard_analytics(db)["categories"]}
+
+    expected = {"Haushaltswaren & Geschirr": 1.0, "Milchprodukte & Eier": 1.0, "Rabatte & Coupons": -0.5}
+    assert totals() == expected
+    db.reapply_all_rules()
+    assert totals() == expected
+    assert db.recalculate_from_text()["updated_count"] == 0
+
+    # The discount follows its item when the user changes the category
+    db.update_item(db.get_receipt(rid)["items"][0]["id"], category="Sonstiges")
+    assert totals()["Sonstiges"] == 1.0
+
+
+def test_reapply_files_items_the_ai_left_open(tmp_path: Path):
+    from app.database import Database
+
+    db = Database(tmp_path / "t.db")
+    rows = [("BACKKAKAO", "X", "Sonstiges", 1.0), ("OSTERN", "Y", "Sonstiges", 1.0), ("HUMMUS", "Z", "Tierbedarf", 1.0)]
+    rid = db.save_receipt(_receipt(rows), "h", "upload", "a.pdf")
+    db.reapply_all_rules()
+    assert [i["category"] for i in db.get_receipt(rid)["items"]] == [
+        "Grundnahrungsmittel & Konserven", "Sonstiges", "Tierbedarf"
+    ]  # fmt: skip

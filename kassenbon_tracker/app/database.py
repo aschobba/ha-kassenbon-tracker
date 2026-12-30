@@ -205,6 +205,7 @@ class Database:
             )
             receipt_id = int(cur.lastrowid)
             self._insert_items(conn, receipt_id, parsed.items)
+            self._link_loyalty_discounts(conn, receipt_id)
             return receipt_id
 
     def replace_receipt_parse(self, receipt_id: int, parsed: ParsedReceipt) -> None:
@@ -254,6 +255,34 @@ class Database:
                     "UPDATE receipt_items SET category = ?, product_group = ?, manual_override = 1 WHERE id = ?",
                     (row["category"], row["product_group"], new_ids[idx]),
                 )
+            self._link_loyalty_discounts(conn, receipt_id)
+
+    @staticmethod
+    def _link_loyalty_discounts(conn: sqlite3.Connection, receipt_id: int | None = None) -> int:
+        """File "Treuerabatt" under the item printed directly above it, so that category totals are net prices.
+
+        The printed lines stay as they are: 20,95 for the glass and -19,95 discount count as 1,00 for its category.
+        """
+        rows = conn.execute(
+            "SELECT * FROM receipt_items WHERE ? IS NULL OR receipt_id = ? ORDER BY receipt_id, id",
+            (receipt_id, receipt_id),
+        ).fetchall()
+        changed = 0
+        for item, discount in zip(rows, rows[1:]):
+            if (
+                discount["receipt_id"] == item["receipt_id"]
+                and re.match(r"\W*treuerabatt\b", discount["raw_name"], re.IGNORECASE)
+                and not discount["manual_override"]
+                and not (item["is_deposit"] or item["is_discount"])
+                and 0 < -discount["total_price"] <= item["total_price"]
+                and (discount["category"], discount["product_group"]) != (item["category"], item["product_group"])
+            ):
+                conn.execute(
+                    "UPDATE receipt_items SET category = ?, product_group = ? WHERE id = ?",
+                    (item["category"], item["product_group"], discount["id"]),
+                )
+                changed += 1
+        return changed
 
     @staticmethod
     def _match_manual_overrides(
@@ -477,6 +506,8 @@ class Database:
                         "UPDATE receipt_items SET unit_price = ? WHERE id = ?", (round(total / qty, 2), item_id)
                     )
                     row = conn.execute("SELECT * FROM receipt_items WHERE id = ?", (item_id,)).fetchone()
+            if row:
+                self._link_loyalty_discounts(conn, row["receipt_id"])
             return dict(row) if row else None
 
     def get_all_items_with_receipts(
@@ -621,9 +652,18 @@ class Database:
                     continue
 
                 items, manual = self._with_previous_categories(parsed.items, old)
-                before = [(r["quantity"], r["unit_price"], r["total_price"], r["category"]) for r in old]
+                # Without categories of discounts, which are assigned separately afterwards
+                before = [
+                    (r["quantity"], r["unit_price"], r["total_price"], r["is_discount"] or r["category"]) for r in old
+                ]
                 after = [
-                    (round(i.quantity, 3), round(i.unit_price, 2), round(i.total_price, 2), i.category) for i in items
+                    (
+                        round(i.quantity, 3),
+                        round(i.unit_price, 2),
+                        round(i.total_price, 2),
+                        int(i.is_discount) or i.category,
+                    )
+                    for i in items
                 ]
                 if before == after:
                     continue
@@ -646,6 +686,7 @@ class Database:
                     ),
                 )
                 updated += 1
+            self._link_loyalty_discounts(conn)
         if not updated:
             backup_path.unlink(missing_ok=True)
         return {"updated_count": updated, "unresolved": unresolved}
@@ -745,8 +786,12 @@ class Database:
                     found = match_strong_rule(r["raw_name"]) or manual.get(self._memory_key(r["raw_name"]))
                 if found is None:
                     if str(r["parser_used"]).startswith("hybrid:"):
-                        # The general built-in rules know less than the AI did: only unify the group name
+                        # The general built-in rules know less than the AI did: use them only for items without
+                        # a category and otherwise just unify the group name
                         found = (r["category"], unify_product_group(r["product_group"], r["category"]))
+                        if r["category"] == "Sonstiges":
+                            builtin = categorize_item(r["raw_name"])
+                            found = builtin if builtin[0] != "Sonstiges" else found
                     else:
                         found = categorize_item(
                             r["raw_name"], is_deposit=bool(r["is_deposit"]), is_discount=bool(r["is_discount"])
@@ -758,6 +803,7 @@ class Database:
                         (new_cat, new_grp, r["id"]),
                     )
                     updated += 1
+            self._link_loyalty_discounts(conn)
         return updated
 
     # --- Sync Logs ---

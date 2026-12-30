@@ -28,6 +28,9 @@ DEFAULT_CATEGORIES: list[CategoryDef] = [
     CategoryDef("Kaffee & Tee", "#92400e", "☕"),
     CategoryDef("Drogerie & Hygiene", "#14b8a6", "🧴"),
     CategoryDef("Haushalt & Reinigung", "#64748b", "🧽"),
+    CategoryDef("Haushaltswaren & Geschirr", "#0d9488", "🍽️"),
+    CategoryDef("Pflanzen & Blumen", "#4ade80", "🌷"),
+    CategoryDef("Freizeit, Spielzeug & Schreibwaren", "#8b5cf6", "🧸"),
     CategoryDef("Tierbedarf", "#84cc16", "🐾"),
     CategoryDef("Pfand & Leergut", "#10b981", "♻️"),
     CategoryDef("Rabatte & Coupons", "#f97316", "🏷️"),
@@ -54,6 +57,28 @@ STRONG_RULES: list[tuple[str, str, str]] = [
     (r"\bk[üu]t[üu]\b|\bk[üu]chent[üu]ch\w*|\bhaushaltsroll\w*|\balo[uv]ette\b", "Hygiene & Papierwaren", "Drogerie & Hygiene"),
     (r"\bmeridol\b|\bzahn(?:pflege|creme|pasta|b[üu]rsten?|seide)\b", "Zahnpflege", "Drogerie & Hygiene"),
     (r"\bdomol\b|\bdenkmit\b|\bpril\b|\bsomat\b", "Haushalt & Reinigung", "Haushalt & Reinigung"),
+    (
+        r"\b(?:trink|wein|wei(?:ß|ss)wein|rotwein|sekt|bier|cocktail)gl(?:as|[äa]e?ser)\b|\bservierplatte\b"
+        r"|\b\w*besteck\b|\bair\s?up\s+flasche\b",
+        "Geschirr & Küchenbedarf",
+        "Haushaltswaren & Geschirr",
+    ),
+    (
+        r"\bforsythi\w*|\bweidenk(?:ä|ae)tz\w*|\bweihn(?:achts)?\.?\s?stern\b|\bchrysan\w*|\bnelkensch(?:ö|oe)n\b"
+        r"|\b(?:blumen|rosen|tulpen)?strau(?:ß|ss)\b|\btulpen?\b|\borchidee\w*|\btopfpflanze\w*|\bschnittblumen\b",
+        "Pflanzen & Blumen",
+        "Pflanzen & Blumen",
+    ),
+    (
+        r"\bzeitschrif\w*|\bpresseerzeugnis\w*|\bzeitung\b|\bpatronen\s+bla\w*|\btintenpatrone\w*|\balleskleber\b",
+        "Zeitschriften & Schreibwaren",
+        "Freizeit, Spielzeug & Schreibwaren",
+    ),
+    (
+        r"\bfifa\b|\bpanini\w*|\bsticker\w*|\bfigures\b|\bplaymobil\b|\blego\b|\bknallbonbon\w*",
+        "Spielzeug & Sammelartikel",
+        "Freizeit, Spielzeug & Schreibwaren",
+    ),
     # Ehrmann Grand Dessert: "GR. DESSERT VAN", "GD CHOCOLATE"
     (
         r"\bgr(?:and)?\b\.?\s*dessert\b|\bgd\s+(?:cho|scho|van|doub|dou|stra|erdb|car|kar|nuss|nut|caf|haz|has)\w*",
@@ -75,6 +100,31 @@ BUILTIN_RULES: list[tuple[str, str, str]] = [
     (r"\b(pfand|leergut|einwegpfand|mehrwegpfand|dpg[- ]?pfand|kastenpfand)\b", "Pfand & Leergut", "Pfand & Leergut"),
     # Rabatte & Coupons
     (r"\b(rabatt|coupon|lidl\s*plus|payback|sofortrabatt|preisnachlass|aktion|treue|gutschein|nachlass|reduziert)\b", "Rabatt / Coupon", "Rabatte & Coupons"),
+
+    # Abbreviated names that would match a wrong rule further down or none at all
+    (r"\b\w*br(?:ö|oe)tch\w*", "Brötchen & Gebäck", "Backwaren & Brot"),
+    (r"\bcurry\s+h(?:ä|ae)h\w*", "Tiefkühl & Fertiggerichte", "Tiefkühl & Fertiggerichte"),
+    (r"\w*sauc\w*|\w*so(?:ß|ss)e\b|\bchili\s*(?:oil|öl)\b|\brotkrautsalat\b", "Soßen, Aufstriche & Konserven", "Grundnahrungsmittel & Konserven"),
+    (r"\bbackkakao\b|\bmuskat\w*|\bschwarzk(?:ü|ue)mm\w*|\bbourb\w*\.?\s*van\w*|\btortenguss\b|\ble(?:be)?nsmittelf\w*|\bdekor\s+knallbunt\b|\bmandeln\s+gehob\w*|\bbr(?:ü|ue)he\b", "Backzutaten & Gewürze", "Grundnahrungsmittel & Konserven"),
+    (r"\bchia\b", "Müsli & Cerealien", "Grundnahrungsmittel & Konserven"),
+    (r"\bexpr\.?\s*basm\w*", "Reis & Hülsenfrüchte", "Grundnahrungsmittel & Konserven"),
+    (r"\bmulti-?\s?vit\w*", "Saft & Smoothie", "Getränke Alkoholfrei"),
+    (r"^cc\s+(?:z\.|ew\b|_|zero|light)|\bair\s?up\s+pod\w*", "Softdrinks & Schorle", "Getränke Alkoholfrei"),
+    (r"\bgraf\s+v\.?\s*wackerb\w*", "Wein & Sekt", "Alkohol"),
+    (r"\bpumpkin\s+spice\b", "Kaffee", "Kaffee & Tee"),
+    (r"\bgm\s+hellwach\b", "Tee", "Kaffee & Tee"),
+    (r"^extra\s+(?:prof|fr)\.", "Süßigkeiten & Kekse", "Süßwaren & Snacks"),
+    (r"\bweihnachtsman\w*|\bosterhase\w*", "Schokolade", "Süßwaren & Snacks"),
+    (r"\berdn(?:ü|ue)sse\b", "Chips & Nüsse", "Süßwaren & Snacks"),
+    (r"\bcremissimo\b", "Tiefkühl & Fertiggerichte", "Tiefkühl & Fertiggerichte"),
+    (r"\bwindbeutel\b", "Kuchen & Süßgebäck", "Backwaren & Brot"),
+    (r"\btortill\w*(?!.*chips)", "Brot & Toast", "Backwaren & Brot"),
+    (r"\bwhey\b", "Proteinprodukte", "Milchprodukte & Eier"),
+    (r"\bfassbut\w*", "Butter & Margarine", "Milchprodukte & Eier"),
+    (r"\bsahnej\w*", "Joghurt & Quark", "Milchprodukte & Eier"),
+    (r"\bgrie(?:ß|ss)p\w*", "Milchdessert", "Milchprodukte & Eier"),
+    (r"\b\w*kr(?:ä|ae)uter$", "Gemüse", "Obst & Gemüse"),
+    (r"\ball\s+in\s+one\b.*tab|\ballzweckt(?:ü|ue)cher\b|\btasche\s+rewe\b", "Haushalt & Reinigung", "Haushalt & Reinigung"),
 
     # Obst & Gemüse
     (r"\bbanan\w*", "Bananen", "Obst & Gemüse"),

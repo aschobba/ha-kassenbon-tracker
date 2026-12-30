@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.19
+
+- **Neue Kategorien**: Haushaltswaren & Geschirr, Pflanzen & Blumen sowie Freizeit, Spielzeug & Schreibwaren.
+- **Weniger „Sonstiges“**: Viele abgekürzte Artikelnamen werden erkannt. „Alle neu kategorisieren“ ordnet damit auch vorhandene Artikel aus „Sonstiges“ ein.
+- **Treuerabatt zählt zum Artikel**: Die Rabattzeile bekommt Kategorie und Gruppe des Artikels darüber. Ein Glas für 20,95 € mit 19,95 € Treuerabatt zählt also mit 1,00 €.
+
 ## 1.0.18
 
 - **Fix: Steuersatz als Menge, Kilopreis als Artikelpreis**: Gingen Artikel und Bonsumme nicht auf, wurden alle Zahlen der KI übernommen. Jetzt gelten die vom Bon gelesenen Mengen und Preise, und die KI ergänzt nur fehlende Artikel.
