@@ -671,12 +671,12 @@ async function openReceiptModal(receiptId) {
           </td>
           <td><input type="text" class="item-group" list="productGroupList" value="${escapeHtml(it.product_group)}" style="width:140px;" /></td>
           <td><select class="item-cat">${catOptions}</select></td>
-          <td class="num"><input type="number" step="0.01" class="item-qty" value="${it.quantity}" style="width:80px;" /></td>
           <td class="num"><input type="number" step="0.01" class="item-unit-price" style="width:82px;" />${
             it.unit && it.unit !== "Stk"
               ? `<div class="muted" style="font-size:0.75rem;margin-top:3px;">pro ${escapeHtml(it.unit)}</div>`
               : ""
           }</td>
+          <td class="num"><input type="number" step="any" class="item-qty" value="${it.quantity}" style="width:80px;" /></td>
           <td class="num"><input type="number" step="0.01" class="item-price" value="${Number(it.total_price).toFixed(2)}" style="width:82px;" /></td>
           <td class="num"><button class="btn btn-primary btn-sm btn-save-item" type="button" title="Diese Position speichern">✓</button></td>
         </tr>`
@@ -866,6 +866,9 @@ function renderArticleHistory(article, cur) {
         <td>${escapeHtml(h.merchant)}</td>
         <td>${escapeHtml(h.raw_name)}</td>
         <td class="num">${fmtCurrency(h.unit_price, cur)}</td>
+        <td class="num">${Number(h.quantity).toLocaleString("de-DE", { maximumFractionDigits: 3 })}${
+          article.unit && article.unit !== "Stk" ? ` ${escapeHtml(article.unit)}` : ""
+        }</td>
         <td class="num"><strong>${fmtCurrency(h.total_price, cur)}</strong></td>
       </tr>`
     )

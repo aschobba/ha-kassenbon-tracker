@@ -115,6 +115,7 @@ def _article_histories(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     {
                         "date": r["receipt_date"],
                         "unit_price": round(float(r["unit_price"]), 2),
+                        "quantity": round(float(r["quantity"]), 3),
                         "total_price": round(float(r["total_price"]), 2),
                         "merchant": r["merchant"],
                         "raw_name": r["raw_name"],

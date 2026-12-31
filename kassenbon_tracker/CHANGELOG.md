@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.20
+
+- **Anzahl im Preisverlauf**: Einzelpreis, Anzahl und Gesamtpreis stehen jetzt im Preisverlauf und im Bon in derselben Reihenfolge.
+
 ## 1.0.19
 
 - **Neue Kategorien**: Haushaltswaren & Geschirr, Pflanzen & Blumen sowie Freizeit, Spielzeug & Schreibwaren.
