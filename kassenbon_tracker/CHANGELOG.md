@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.21
+
+- **Fix: Alte Oberfläche nach Updates**: Der Browser lädt Skript und Gestaltung nach jedem Update automatisch neu. Strg + F5 ist nicht mehr nötig.
+
 ## 1.0.20
 
 - **Anzahl im Preisverlauf**: Einzelpreis, Anzahl und Gesamtpreis stehen jetzt im Preisverlauf und im Bon in derselben Reihenfolge.

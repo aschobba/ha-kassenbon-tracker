@@ -193,8 +193,12 @@ class UiPreferencesPayload(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 async def index() -> HTMLResponse:
-    index_file = STATIC_DIR / "index.html"
-    return HTMLResponse(index_file.read_text(encoding="utf-8"))
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    # The version in the address makes browsers load script and styles anew after an update, so that they always
+    # match the page; the page itself must not be cached.
+    for asset in ("static/app.js", "static/styles.css"):
+        html = html.replace(f'"{asset}"', f'"{asset}?v={__version__}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 # --- Health & Status ---

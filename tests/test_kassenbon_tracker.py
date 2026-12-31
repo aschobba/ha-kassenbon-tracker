@@ -415,7 +415,11 @@ def test_full_api_workflow_upload_analytics_rules_sensors(tmp_path: Path, monkey
         assert client.get("/api/health").status_code == 200
         html_resp = client.get("/")
         assert html_resp.status_code == 200
-        assert 'src="static/app.js"' in html_resp.text  # Relative path for HA Ingress
+        version = client.get("/api/health").json().get("version") or main_mod.__version__
+        assert f'src="static/app.js?v={version}"' in html_resp.text  # Relative path for HA Ingress
+        assert f'href="static/styles.css?v={version}"' in html_resp.text
+        assert html_resp.headers["cache-control"] == "no-cache"
+        assert client.get(f"/static/app.js?v={version}").status_code == 200
 
         # 2. Upload 2 real PDF receipts across 2 months
         pdf1 = build_minimal_pdf([
