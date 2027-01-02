@@ -164,6 +164,17 @@ class Database:
             row = conn.execute("SELECT 1 FROM receipts WHERE file_hash = ?", (file_hash,)).fetchone()
             return row is not None
 
+    def find_same_receipt(self, file_hash: str = "", raw_text: str = "") -> dict[str, Any] | None:
+        """Stored receipt with the same file, or with exactly the same text (same scan saved as another file)."""
+        text = raw_text if len(raw_text.strip()) >= 80 else ""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, merchant, receipt_date, total_amount FROM receipts "
+                "WHERE file_hash = ? OR (? != '' AND raw_text = ?) LIMIT 1",
+                (file_hash, text, text),
+            ).fetchone()
+            return dict(row) if row else None
+
     def save_receipt(
         self,
         parsed: ParsedReceipt,
@@ -639,7 +650,7 @@ class Database:
                             break
                 if parsed is None:
                     items_sum = round(sum(r["total_price"] for r in old), 2)
-                    if abs(items_sum - rec["total_amount"]) > 0.05:
+                    if abs(items_sum - rec["total_amount"]) > 0.005:
                         unresolved.append(
                             {
                                 "id": rec["id"],

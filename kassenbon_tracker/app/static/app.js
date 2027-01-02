@@ -508,7 +508,7 @@ function renderReceiptsTable() {
           <td><strong>${escapeHtml(r.merchant)}</strong><div class="muted">${escapeHtml(r.filename)}</div>${
             (r.possible_duplicates || []).length ? `<span class="pill pill-warn">⚠ Doppelt?</span>` : ""
           }${
-            r.item_count && Math.abs(r.items_sum - r.total_amount) > 0.05
+            r.item_count && Math.abs(r.items_sum - r.total_amount) > 0.005
               ? `<span class="pill pill-warn" title="Artikel und Bonsumme passen nicht zusammen">⚠ Artikel ergeben ${fmtCurrency(r.items_sum, r.currency || cur)}</span>`
               : ""
           }</td>
@@ -1025,6 +1025,11 @@ async function uploadFiles(fileList) {
     if (failed) showToast(`${failed.filename}: ${failed.error}`, 6000);
     else if (res.possible_duplicates) {
       showToast(`Importiert, aber ${res.possible_duplicates} Bon(s) sind möglicherweise doppelt. Bitte unter „Einkäufe“ prüfen.`, 8000);
+    } else {
+      const describe = (r) => `${r.merchant}, ${fmtDateDE(r.receipt_date)}, ${fmtCurrency(r.total_amount, "EUR")}`;
+      const known = (res.results || []).find((r) => r.status === "duplicate");
+      if (known) showToast(`Nicht importiert: ${known.filename} enthält einen Bon, der schon da ist (${describe(known)}).`, 10000);
+      else if (res.imported === 1) showToast(`Importiert: ${describe(res.results.find((r) => r.status === "imported"))}`, 6000);
     }
     await refreshAll();
   } catch (err) {

@@ -391,3 +391,73 @@ def test_recalculate_repairs_old_ai_numbers(tmp_path):
     backups = list(tmp_path.glob("t.before_recalc.*.db"))
     assert len(backups) == 1  # state before the only run that changed something
     assert Database(backups[0]).get_receipt(rid)["items"][index]["total_price"] == 20.61
+
+
+ROSSMANN_DASHES = """Mein Drogeriemarkt
+— 4068134032966 FACELLE SCHUANGERS _ e8,99 A
+
+4068134002358 ALOUETTE TOPA 4LG €7,75 A
+Zwischensumme ! €16,74
+Ihre Coupon-Ersparnis heute:; /
+
+9823219340108 10% COUPONAKTION €1,67
+Sie haben insgesamt €1,67 gespart!
+Summe €15,07
+A 198 €12,66 €2,41 €15,07
+Total €12,66 €2,41 €15,07
+UKST-3097 - Dirk Rossmann GmbH
+Betrag 15,07 EUR
+02.01.2027 14:47
+"""
+
+ALDI_SMALL = """0 ALDI
+CELEBRATIONS 2,99 £ 1 |
+BURGER MAULTASCHEN 1,69 € ]
+gy ZAHLEN &s 4,68 €
+Kartenzahlung
+VISA
+EUR 4,68
+Datum 02.01.27 09:12 Uhr
+KARTENZAHLUNG 4,65 €
+MWST NETTO MWST-BETRAG BRUTTO
+1 7,.00% 43 0,31 4,68
+"""
+
+
+def test_dashes_around_number_and_name_are_ignored():
+    r = parser.parse_receipt_text(ROSSMANN_DASHES, used_ocr=True)
+    assert [(i.raw_name, i.total_price, i.category) for i in r.items] == [
+        ("FACELLE SCHUANGERS", 8.99, "Drogerie & Hygiene"),
+        ("ALOUETTE TOPA 4LG", 7.75, "Drogerie & Hygiene"),
+        ("10% COUPONAKTION", -1.67, "Rabatte & Coupons"),
+    ]
+    assert r.total_amount == 15.07 and r.warnings == []
+
+
+def test_misread_total_is_corrected_by_card_slip_and_vat_table():
+    misread = ALDI_SMALL.replace("gy ZAHLEN &s 4,68", "ZU ZAHLEN 4,65")
+    for text in (ALDI_SMALL, misread):
+        r = parser.parse_receipt_text(text, used_ocr=True)
+        assert [(i.raw_name, i.total_price) for i in r.items] == [("CELEBRATIONS", 2.99), ("BURGER MAULTASCHEN", 1.69)]
+        assert r.total_amount == 4.68 and r.warnings == []
+    # Without a second printed confirmation the total stays, and even 3 cents are reported
+    text = misread.replace("EUR 4,68", "").replace("0,31 4,68", "")
+    r = parser.parse_receipt_text(text, used_ocr=True)
+    assert r.total_amount == 4.65 and r.warnings
+
+
+def test_same_scan_in_another_file_is_rejected(tmp_path, monkeypatch):
+    from app import ingestion
+    from app.config import AppConfig
+    from app.database import Database
+
+    parsed = parser.parse_receipt_text(ROSSMANN_DASHES, used_ocr=True)
+    monkeypatch.setattr(ingestion, "parse_pdf_receipt", lambda **_: parsed)
+    db, config = Database(tmp_path / "t.db"), AppConfig(data_dir=tmp_path)
+    first = ingestion.ingest_pdf_bytes(db, config, b"one", "a.pdf", "upload")
+    second = ingestion.ingest_pdf_bytes(db, config, b"two", "b.pdf", "upload")
+    same_file = ingestion.ingest_pdf_bytes(db, config, b"one", "c.pdf", "upload")
+    assert first.status == "imported" and first.receipt_date == "2027-01-02"
+    for again in (second, same_file):
+        assert (again.status, again.receipt_id, again.receipt_date) == ("duplicate", first.receipt_id, "2027-01-02")
+    assert len(db.list_receipts()) == 1

@@ -174,6 +174,8 @@ OCR_SPLIT_DECIMALS_RE = re.compile(r"(?<=\d), (?=\d{2}(?!\d))")
 OCR_TAX_FLAG_RE = re.compile(r"(?<=\d,\d{2})(?:\s+[49]|4|A|\.\s*A)$")
 # VAT flag "1" (ALDI) misread or glued to the euro sign: "2,49 € ]", "1,29 € I", "2,5081"
 OCR_TAX_ONE_RE = re.compile(r"(?<=\d,\d{2})(?:\s*[€£]\s*[\]\[|Il!1]|\s*81)$")
+# Misread total line: "gy ZAHLEN &s 4,68 €" -> "ZU ZAHLEN 4,68 €"
+OCR_TO_PAY_RE = re.compile(r"^\W*\w{0,3}\W*ZAHLEN\b\D{0,5}(?=\d{1,5},\d{2}(?!\d))")
 # VAT flag "2" (ALDI) misread: "2,65 € Z"
 OCR_TAX_TWO_RE = re.compile(r"(?<=\d,\d{2})\s*[€£]\s*[Zz]$")
 # Speck inside the decimals: "3,7/9 €" -> "3,79 €"
@@ -200,9 +202,11 @@ def _is_subtotal_line(line: str) -> bool:
 def _normalize_line(line: str, used_ocr: bool) -> str:
     if used_ocr:
         line = OCR_LEADING_EURO_RE.sub("", line)
-        line = line.lstrip("\"'`´“”„‘’|,.*_~ ")
+        line = re.sub(r"^[\"'`´“”„‘’|,.*_~\s]*(?:[—–]\s*)*", "", line)
+        line = re.sub(r"\s+[_—–|~]+(?=\s+-?€?\d{1,4},\d{2}(?!\d))", "", line)  # specks between name and price
         line = re.sub(r"(?<=[\d€])\s+[_;:.,|~-]+$", "", line)  # specks behind the price
         line = OCR_SPLIT_DECIMALS_RE.sub(",", line)
+        line = OCR_TO_PAY_RE.sub("ZU ZAHLEN ", line)
         line = re.sub(r"(?<=\d,\d{2})\s*€([12AB])$", r" € \1", line)  # flag glued to the euro sign
         line = OCR_SPECK_IN_DECIMALS_RE.sub("", line)
         line = OCR_TAX_TWO_RE.sub(" € 2", line)
@@ -559,6 +563,20 @@ def detect_total(text: str) -> float | None:
     return vat_table_total
 
 
+def _printed_total_matching(text: str, items_sum: float, detected_total: float) -> bool:
+    """True if the sum of the items is printed as paid amount at least as often as the total.
+
+    Scans state the amount several times (total line, card slip, VAT table), and matching items decide a tie.
+    """
+    amounts: Counter[float] = Counter()
+    for line in text.splitlines():
+        if SAVINGS_RE.search(line):
+            continue
+        if re.search(r"(?i)summe|gesamt|zahl(?:en|ung)|betrag|brutto|total|visa|girocard|^\W*(?:eur|€)|^\W*[12AB]\b.*%?", line):
+            amounts.update({_to_float(a) for a in AMOUNT_RE.findall(line)})
+    return amounts[items_sum] >= 2 and amounts[items_sum] >= amounts[detected_total]
+
+
 def _repair_euro_read_as_digit(items: list[ParsedItem], total: float) -> bool:
     """Fix one price whose "€" was read as "6" ("€4,95" -> "64,95").
 
@@ -823,6 +841,9 @@ def parse_receipt_text(
             for it in coupons:
                 it.total_price, it.unit_price, it.is_discount = -it.total_price, -it.unit_price, True
             items_sum = flipped_sum
+    if used_ocr and items and detected_total not in (None, items_sum):
+        if _printed_total_matching("\n".join(raw_lines), items_sum, detected_total):
+            detected_total = items_sum
     warnings: list[str] = []
 
     if detected_total is not None:
@@ -839,7 +860,7 @@ def parse_receipt_text(
     elif detected_total is not None and detected_total > 0:
         diff = abs(items_sum - detected_total)
         ratio = diff / detected_total
-        if diff <= 0.05:
+        if diff <= 0.005:
             confidence = 0.98
         elif ratio <= 0.05:
             confidence = 0.88

@@ -54,8 +54,9 @@ class CustomRule:
 # Unambiguous brands, abbreviations and misleading names ("Russisch Brot" is a biscuit). They also win over the AI, which guesses wrongly here
 # ("ALOUETTE KÜTU" = Küchentücher was filed as cheese). U/Ü/V variants are common OCR misreads.
 STRONG_RULES: list[tuple[str, str, str]] = [
-    (r"\bk[üu]t[üu]\b|\bk[üu]chent[üu]ch\w*|\bhaushaltsroll\w*|\balo[uv]ette\b", "Hygiene & Papierwaren", "Drogerie & Hygiene"),
+    (r"\bk[üu]t[üu]\b|\bk[üu]chent[üu]ch\w*|\bhaushaltsroll\w*|\btopa\b|\balo[uv]ette\b", "Hygiene & Papierwaren", "Drogerie & Hygiene"),
     (r"\bmeridol\b|\bzahn(?:pflege|creme|pasta|b[üu]rsten?|seide)\b", "Zahnpflege", "Drogerie & Hygiene"),
+    (r"\bfacelle\b|\bsch[wuv]anger\w*", "Hygieneartikel", "Drogerie & Hygiene"),
     (r"\bdomol\b|\bdenkmit\b|\bpril\b|\bsomat\b", "Haushalt & Reinigung", "Haushalt & Reinigung"),
     (
         r"\b(?:trink|wein|wei(?:ß|ss)wein|rotwein|sekt|bier|cocktail)gl(?:as|[äa]e?ser)\b|\bservierplatte\b"

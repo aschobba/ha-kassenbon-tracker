@@ -355,10 +355,10 @@ def enhance_with_ai(
         total_amount = stated_total
         local_sum = round(sum(i.total_price for i in local_result.items), 2)
         ai_sum = round(sum(i.total_price for i in ai_items), 2)
-        if abs(local_sum - stated_total) <= 0.05:
+        if abs(local_sum - stated_total) <= 0.005:
             ai_items = _merge_ai_categories(local_result.items, ai_items, custom_rules_list)
             warnings = list(local_result.warnings)
-        elif abs(ai_sum - stated_total) <= 0.05:
+        elif abs(ai_sum - stated_total) <= 0.005:
             ai_items = _keep_local_quantities(local_result.items, ai_items)
         else:
             # Neither adds up. What the parser read is printed on the receipt, whereas the AI may invent
@@ -371,10 +371,10 @@ def enhance_with_ai(
         total_amount = max(items_sum, 0.0)
 
     diff = abs(items_sum - total_amount)
-    confidence = 0.96 if diff <= 0.05 else (0.88 if total_amount and diff / total_amount <= 0.08 else 0.78)
+    confidence = 0.96 if diff <= 0.005 else (0.88 if total_amount and diff / total_amount <= 0.08 else 0.78)
     if warnings:
         confidence = min(confidence, local_result.confidence)  # e.g. prices combined from a poor scan
-    if diff > 0.05:
+    if diff > 0.005:
         shown = [f"{value:.2f}".replace(".", ",") for value in (items_sum, total_amount)]
         warnings.append(f"Artikel ergeben {shown[0]} €, auf dem Bon stehen {shown[1]} €: bitte Preise prüfen.")
         confidence = min(confidence, 0.8)

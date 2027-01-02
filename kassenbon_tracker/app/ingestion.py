@@ -31,6 +31,19 @@ class IngestResult:
     total_amount: float = 0.0
     item_count: int = 0
     error: str = ""
+    receipt_date: str = ""
+
+
+def _already_stored(filename: str, known: dict[str, Any]) -> IngestResult:
+    """Duplicate result that names the receipt already stored."""
+    return IngestResult(
+        receipt_id=known["id"],
+        status="duplicate",
+        filename=filename,
+        merchant=known["merchant"],
+        total_amount=known["total_amount"],
+        receipt_date=known["receipt_date"],
+    )
 
 
 def _decode_mime_header(raw_header: str | None) -> str:
@@ -133,8 +146,9 @@ def ingest_pdf_bytes(
 ) -> IngestResult:
     """Deduplicate, archive, parse (local + optional hybrid AI), and store a single PDF receipt."""
     file_hash = hashlib.sha256(pdf_bytes).hexdigest()
-    if db.receipt_exists_by_hash(file_hash):
-        return IngestResult(receipt_id=None, status="duplicate", filename=filename)
+    known = db.find_same_receipt(file_hash=file_hash)
+    if known:
+        return _already_stored(filename, known)
 
     try:
         custom_rules = db.list_rules()
@@ -154,6 +168,9 @@ def ingest_pdf_bytes(
                 filename=filename,
                 error="Kein Text erkannt (Scan unlesbar oder OCR abgebrochen).",
             )
+        known = db.find_same_receipt(raw_text=parsed.raw_text)
+        if known:
+            return _already_stored(filename, known)
         parsed = enhance_with_ai(config=config, local_result=parsed, custom_rules=custom_rules)
         parsed = db.apply_known_categories(parsed)
 
@@ -190,6 +207,7 @@ def ingest_pdf_bytes(
             merchant=parsed.merchant,
             total_amount=parsed.total_amount,
             item_count=len(parsed.items),
+            receipt_date=parsed.receipt_date,
         )
     except Exception as exc:
         logger.exception("Failed to ingest PDF '%s': %s", filename, exc)

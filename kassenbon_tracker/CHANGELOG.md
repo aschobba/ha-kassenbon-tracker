@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.22
+
+- **Derselbe Scan wird erkannt**, auch wenn er als andere Datei gespeichert ist. Die Meldung nennt den vorhandenen Bon, und nach einem Import werden Händler, Datum und Summe angezeigt.
+- **Bonsumme bei Scans**: Ist die Summe verlesen, zählen Kartenbeleg und Steuertabelle, wenn sie zu den Artikeln passen. Abweichungen werden jetzt ab 1 Cent gemeldet.
+- **Rossmann-Scans**: Striche um Artikelnummer und Name stören nicht mehr. Facelle und Toilettenpapier (`TOPA`) zählen fest zu Drogerie & Hygiene.
+
 ## 1.0.21
 
 - **Fix: Alte Oberfläche nach Updates**: Der Browser lädt Skript und Gestaltung nach jedem Update automatisch neu. Strg + F5 ist nicht mehr nötig.
